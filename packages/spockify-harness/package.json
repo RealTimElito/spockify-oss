@@ -29,7 +29,7 @@
     "@spockify/ide-client": "file:../spockify-ide-client",
     "@spockify/mcp": "file:../spockify-mcp",
     "fast-glob": "^3.3.3",
-    "ignore": "^7.0.5"
+    "ignore": "^7.0.17"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
