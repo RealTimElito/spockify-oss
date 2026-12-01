@@ -25,7 +25,7 @@
     "@spockify/harness": "file:../spockify-harness",
     "@spockify/harness-host": "file:../spockify-harness-host",
     "fast-glob": "^3.3.3",
-    "ignore": "^7.0.5"
+    "ignore": "^7.0.17"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
