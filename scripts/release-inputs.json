@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "profiles": {
+    "docker-kit": {
+      "include": [
+        "docker/build-kit.sh",
+        "docker/compose.pull.yml",
+        "docker-compose.gpu.yml",
+        "docker-compose.gpu.podman.yml",
+        "docker-compose.gpu.podman.devices.yml",
+        "docker-compose.podman.yml",
+        "docker-compose.demo.yml",
+        "docker/security-demo-prompt.md",
+        "docker/ollama-pull.sh",
+        "docker/litellm.yaml",
+        "docker/searxng-settings.yml",
+        "docker/routing-rules.json",
+        "docker/postgres-init/01-create-litellm.sql",
+        "config/modelfiles/coder.Modelfile",
+        "config/modelfiles/devstral-16g.Modelfile",
+        "config/modelfiles/llama3.2-3b-cpu.Modelfile",
+        "config/orchestrator-prompt.md",
+        "docker/README.md",
+        "docker/run.sh",
+        "docker/engine.sh",
+        "docker/clean.sh",
+        "docker/add-model.sh",
+        "docker/set-chat-worker.sh",
+        "docker/set-code-worker.sh",
+        "docker-run.sh"
+      ],
+      "required": [
+        "docker/build-kit.sh",
+        "docker/compose.pull.yml",
+        "docker-compose.gpu.yml",
+        "docker-compose.gpu.podman.yml",
+        "docker-compose.gpu.podman.devices.yml",
+        "docker-compose.podman.yml",
+        "docker-compose.demo.yml",
+        "docker/security-demo-prompt.md",
+        "docker/ollama-pull.sh",
+        "docker/litellm.yaml",
+        "docker/searxng-settings.yml",
+        "docker/routing-rules.json",
+        "docker/postgres-init/01-create-litellm.sql",
+        "config/modelfiles/coder.Modelfile",
+        "config/modelfiles/devstral-16g.Modelfile",
+        "config/modelfiles/llama3.2-3b-cpu.Modelfile",
+        "config/orchestrator-prompt.md",
+        "docker/README.md",
+        "docker/run.sh",
+        "docker/engine.sh",
+        "docker/clean.sh",
+        "docker/add-model.sh",
+        "docker/set-chat-worker.sh",
+        "docker/set-code-worker.sh",
+        "docker-run.sh"
+      ]
+    },
+    "docker-images": {
+      "include": [
+        "services/router/",
+        "services/openwebui/"
+      ],
+      "required": [
+        "services/router/Dockerfile",
+        "services/openwebui/Dockerfile",
+        "services/openwebui/branding/favicon.png"
+      ]
+    },
+    "ide": {
+      "include": [
+        "apps/spockify-ide/",
+        "extensions/spockify/",
+        "extensions/spockify-remote-ssh/",
+        "packages/spockify-ide-client/",
+        "packages/spockify-oss-models/",
+        "packages/spockify-codebase/",
+        "packages/spockify-mcp/",
+        "packages/spockify-shadow-workspace/",
+        "packages/spockify-harness/",
+        "packages/spockify-harness-host/",
+        "packages/spockify-cli/",
+        "scripts/pack-spockify-lab-vsix.sh",
+        "scripts/update-ide-releases-manifest.sh",
+        "services/openwebui/upstream/backend/open_webui/routers/spockify.py"
+      ],
+      "required": [
+        "apps/spockify-ide/scripts/build-desktop.sh",
+        "extensions/spockify/package.json",
+        "packages/spockify-harness/package.json"
+      ]
+    }
+  }
+}

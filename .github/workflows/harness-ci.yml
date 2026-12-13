@@ -1,0 +1,195 @@
+name: Harness CI
+'on':
+  pull_request: null
+  push:
+    branches:
+    - main
+    - master
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Install ide-client + harness
+      run: 'npm ci --ignore-scripts --prefix packages/spockify-mcp
+
+        npm run build --prefix packages/spockify-mcp
+
+        npm ci --ignore-scripts --prefix packages/spockify-ide-client
+
+        npm run build --prefix packages/spockify-ide-client
+
+        npm ci --ignore-scripts --prefix packages/spockify-harness
+
+        npm run build --prefix packages/spockify-harness
+
+        '
+    - name: Install bubblewrap (isolation smoke)
+      run: 'set -euo pipefail
+
+        sudo apt-get update -qq
+
+        sudo apt-get install -y bubblewrap apparmor apparmor-profiles
+
+        profile=/usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+
+        echo ''11d39094f044f0cda0febb3ad517b830301da6b2ce929664af09ee9e4dd264f9  /usr/share/apparmor/extra-profiles/bwrap-userns-restrict''
+        | sha256sum --check --strict
+
+        before=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)
+
+        test "$before" = 1
+
+        test ! -s /etc/apparmor.d/local/bwrap-userns-restrict
+
+        test ! -s /etc/apparmor.d/local/unpriv_bwrap
+
+        sudo apparmor_parser --replace "$profile"
+
+        test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = "$before"
+
+        bwrap --version
+
+        uname -r
+
+        id
+
+        cat /proc/self/attr/current
+
+        bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL --ro-bind
+        /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64
+        /lib64 --proc /proc --dev /dev --clearenv /usr/bin/printf ''ED007_NAMESPACE_READY\n''
+
+        '
+    - name: Install locked Python test prerequisites
+      run: 'set -euo pipefail
+
+        python3 -m pip --version
+
+        python3 -m venv --without-pip /tmp/ed007-python
+
+        python3 -m pip --python /tmp/ed007-python/bin/python install --require-hashes
+        -r packages/spockify-harness/test/requirements-ci.txt
+
+        /tmp/ed007-python/bin/python -m pytest --version
+
+        echo ''/tmp/ed007-python/bin'' >> "$GITHUB_PATH"
+
+        '
+    - name: Harness tests
+      run: npm test --prefix packages/spockify-harness
+    - name: Bwrap isolation smoke
+      working-directory: packages/spockify-harness
+      run: 'node --import tsx --test test/isolate.test.ts
+
+        '
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Install CLI workspace
+      run: 'npm ci --ignore-scripts --prefix packages/spockify-mcp
+
+        npm run build --prefix packages/spockify-mcp
+
+        npm ci --ignore-scripts --prefix packages/spockify-ide-client
+
+        npm run build --prefix packages/spockify-ide-client
+
+        npm ci --ignore-scripts --prefix packages/spockify-harness
+
+        npm run build --prefix packages/spockify-harness
+
+        npm ci --ignore-scripts --prefix packages/spockify-harness-host
+
+        npm run build --prefix packages/spockify-harness-host
+
+        npm ci --ignore-scripts --prefix packages/spockify-cli
+
+        npm run build --prefix packages/spockify-cli
+
+        '
+    - name: Verify reproducible builds
+      run: 'set -euo pipefail
+
+        find packages/spockify-mcp/dist packages/spockify-ide-client/dist packages/spockify-harness/dist
+        packages/spockify-harness-host/dist packages/spockify-cli/dist -type f -print0
+        | sort -z | xargs -0 sha256sum > /tmp/ed005-build-first.sha256
+
+        rm -rf packages/spockify-mcp/dist packages/spockify-ide-client/dist packages/spockify-harness/dist
+        packages/spockify-harness-host/dist packages/spockify-cli/dist
+
+        npm ci --ignore-scripts --prefix packages/spockify-mcp
+
+        npm run build --prefix packages/spockify-mcp
+
+        npm ci --ignore-scripts --prefix packages/spockify-ide-client
+
+        npm run build --prefix packages/spockify-ide-client
+
+        npm ci --ignore-scripts --prefix packages/spockify-harness
+
+        npm run build --prefix packages/spockify-harness
+
+        npm ci --ignore-scripts --prefix packages/spockify-harness-host
+
+        npm run build --prefix packages/spockify-harness-host
+
+        npm ci --ignore-scripts --prefix packages/spockify-cli
+
+        npm run build --prefix packages/spockify-cli
+
+        find packages/spockify-mcp/dist packages/spockify-ide-client/dist packages/spockify-harness/dist
+        packages/spockify-harness-host/dist packages/spockify-cli/dist -type f -print0
+        | sort -z | xargs -0 sha256sum > /tmp/ed005-build-second.sha256
+
+        diff -u /tmp/ed005-build-first.sha256 /tmp/ed005-build-second.sha256
+
+        '
+    - name: CLI tests
+      run: npm test --prefix packages/spockify-cli
+    - uses: sigstore/cosign-installer@ba7bc0a3fef59531c69a25acd34668d6d3fe6f22
+      with:
+        cosign-release: v3.1.3
+    - name: Signed CycloneDX SBOM
+      run: "chmod +x docker/sbom.sh docker/sign-sbom.sh docker/verify-sbom.sh \\\n\
+        \  docker/test/sbom.test.sh\nbash docker/test/sbom.test.sh\n"
+    - name: G6 SLO scrape + canary lock
+      run: "chmod +x docker/slo-scrape.sh docker/test/slo.test.sh \\\n  docker/test/canary-pack.test.sh\n\
+        bash docker/test/slo.test.sh\nbash docker/test/canary-pack.test.sh\n"
+  production-secrets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v4
+    - uses: sigstore/cosign-installer@ba7bc0a3fef59531c69a25acd34668d6d3fe6f22
+      with:
+        cosign-release: v3.1.3
+    - name: Placeholders pass in workstation mode
+      run: bash docker/check-production-secrets.sh
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+    - name: Install production check dependencies
+      run: |
+        npm ci --ignore-scripts --prefix packages/spockify-mcp
+        npm ci --ignore-scripts --prefix packages/spockify-ide-client
+        npm ci --ignore-scripts --prefix packages/spockify-harness
+        npm ci --ignore-scripts --prefix packages/spockify-harness-host
+        npm ci --ignore-scripts --prefix packages/spockify-cli
+    - name: Production profile checks
+      run: "chmod +x docker/check-production-secrets.sh docker/restore-drill.sh \\\
+        \n  docker/record-image-digests.sh docker/slo-scrape.sh \\\n  docker/sign-sbom.sh\
+        \ docker/verify-sbom.sh docker/pilot-rehearsal.sh \\\n  docker/test/production-profile.test.sh\
+        \ docker/test/slo.test.sh \\\n  docker/test/canary-pack.test.sh docker/test/sbom.test.sh\n\
+        bash docker/pilot-rehearsal.sh\n"
