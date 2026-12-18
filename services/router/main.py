@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 import browser_agent as browser
 import connectors as connectors_mod
@@ -1201,10 +1201,18 @@ MessageContent = Union[str, list[dict[str, Any]]]
 
 class ChatMessage(BaseModel):
     role: str
-    content: MessageContent
+    content: Optional[MessageContent] = None
+
+    @model_validator(mode="after")
+    def require_content_for_non_assistant(self) -> "ChatMessage":
+        if self.content is None and self.role != "assistant":
+            raise ValueError("null content is supported only for assistant history")
+        return self
 
 
-def _content_text(content: MessageContent) -> str:
+def _content_text(content: Optional[MessageContent]) -> str:
+    if content is None:
+        return ""
     if isinstance(content, str):
         return content
     parts: list[str] = []
@@ -1214,8 +1222,8 @@ def _content_text(content: MessageContent) -> str:
     return " ".join(parts).strip()
 
 
-def _content_has_image(content: MessageContent) -> bool:
-    if isinstance(content, str):
+def _content_has_image(content: Optional[MessageContent]) -> bool:
+    if content is None or isinstance(content, str):
         return False
     return any(
         isinstance(part, dict) and part.get("type") == "image_url" for part in content
@@ -1227,7 +1235,7 @@ def _messages_have_images(messages: list[ChatMessage]) -> bool:
 
 
 def _message_to_api(msg: ChatMessage) -> dict[str, Any]:
-    return {"role": msg.role, "content": msg.content}
+    return {"role": msg.role, "content": "" if msg.content is None else msg.content}
 
 
 class ChatCompletionRequest(BaseModel):
