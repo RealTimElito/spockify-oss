@@ -13,15 +13,24 @@ import { ToolRegistry } from '../src/registry';
 import { registerHarnessTools } from '../src/tools';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const FIX = path.join(
-  ROOT,
-  'snapshots/harness-20b-card-20260919/fixtures/ws_cascade',
-);
+const FIX = path.join(ROOT, 'packages/spockify-harness/test/fixtures/ws_cascade');
 
 const SEARCH_NO_TRAIL =
   'def greet(name):\n    return f"hi {name}"\n';
 const REPLACE =
   'def greet(name):\n    return f"hello {name}"\n';
+
+const DRIFT = 'return f"hi {name}"  ';
+
+async function driftedFixture(): Promise<string> {
+  const body = await fs.readFile(path.join(FIX, 'greet.py'), 'utf8');
+  assert.ok(body.includes(SEARCH_NO_TRAIL), 'clean fixture must match SEARCH');
+  return body.replace('return f"hi {name}"', DRIFT);
+}
+
+async function writeDriftedFixture(directory: string): Promise<void> {
+  await fs.writeFile(path.join(directory, 'greet.py'), await driftedFixture());
+}
 
 function pytestStatus(cwd: string): number {
   const result = spawnSync('python3', ['-m', 'pytest', '-q'], {
@@ -41,8 +50,8 @@ function pytestStatus(cwd: string): number {
 }
 
 describe('ws_cascade fixture', () => {
-  it('file has trailing-space drift vs SEARCH (exact miss)', async () => {
-    const body = await fs.readFile(path.join(FIX, 'greet.py'), 'utf8');
+  it('generated fixture has trailing-space drift vs SEARCH (exact miss)', async () => {
+    const body = await driftedFixture();
     assert.ok(body.includes('hi {name}"  '), 'expected trailing spaces on return');
     assert.equal(body.includes(SEARCH_NO_TRAIL), false);
     const r0 = applyEditCascade(body, SEARCH_NO_TRAIL, REPLACE);
@@ -52,7 +61,7 @@ describe('ws_cascade fixture', () => {
 
   it('scripted edit_file fires L1 and turns pytest green', async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'ws-casc-'));
-    await fs.copyFile(path.join(FIX, 'greet.py'), path.join(tmp, 'greet.py'));
+    await writeDriftedFixture(tmp);
     await fs.copyFile(
       path.join(FIX, 'test_greet.py'),
       path.join(tmp, 'test_greet.py'),
@@ -82,7 +91,7 @@ describe('ws_cascade fixture', () => {
 
   it('apply_patch path also reports cascade L1', async () => {
     const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'ws-casc-ap-'));
-    await fs.copyFile(path.join(FIX, 'greet.py'), path.join(tmp, 'greet.py'));
+    await writeDriftedFixture(tmp);
     const registry = new ToolRegistry();
     registerHarnessTools(registry);
     const result = await registry.call(
