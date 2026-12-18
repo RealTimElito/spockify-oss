@@ -32,7 +32,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 import browser_agent as browser
 import connectors as connectors_mod
@@ -1202,6 +1202,12 @@ MessageContent = Union[str, list[dict[str, Any]]]
 class ChatMessage(BaseModel):
     role: str
     content: Optional[MessageContent] = None
+
+    @model_validator(mode="after")
+    def require_content_for_non_assistant(self) -> "ChatMessage":
+        if self.content is None and self.role != "assistant":
+            raise ValueError("null content is supported only for assistant history")
+        return self
 
 
 def _content_text(content: Optional[MessageContent]) -> str:

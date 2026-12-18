@@ -80,6 +80,43 @@ class NullableAssistantContentTests(unittest.TestCase):
                          {"role": "assistant", "content": ""})
         with self.assertRaises(ValueError):
             ChatMessage.model_validate({"role": "assistant", "content": 7})
+        for role in ("user", "system", "tool"):
+            with self.subTest(role=role), self.assertRaises(ValueError):
+                ChatMessage.model_validate({"role": role, "content": None})
+            with self.subTest(role=role + "-missing"), self.assertRaises(ValueError):
+                ChatMessage.model_validate({"role": role})
+
+
+class NullableAssistantHttpTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_accepts_null_assistant_history_and_rejects_null_user(self) -> None:
+        from unittest.mock import patch
+        from httpx import ASGITransport, AsyncClient as HttpxAsyncClient
+        from main import app, _vision_route
+
+        async def mock_worker_stream(*_args, **_kwargs):
+            yield b'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n'
+            yield b'data: [DONE]\n\n'
+
+        transport = ASGITransport(app=app)
+        async with HttpxAsyncClient(transport=transport, base_url="http://test") as client:
+            invalid = await client.post("/v1/chat/completions", json={
+                "model": "spockify-auto", "messages": [{"role": "user", "content": None}],
+                "stream": True,
+            })
+            self.assertEqual(invalid.status_code, 422)
+            with (
+                patch("main._resolve_routing", new_callable=AsyncMock, return_value=_vision_route()),
+                patch("main._stream_worker_with_preamble", return_value=mock_worker_stream()),
+            ):
+                async with client.stream("POST", "/v1/chat/completions", json={
+                    "model": "spockify-auto", "messages": [
+                        {"role": "user", "content": "Hi"},
+                        {"role": "assistant", "content": None},
+                        {"role": "user", "content": "Continue"},
+                    ], "stream": True,
+                }) as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(b'"content":"ok"', b"".join([part async for part in response.aiter_bytes()]))
 
 
 class FollowUpDetectionTests(unittest.TestCase):
