@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import model_catalog
 from main import (
     ChatMessage,
+    ChatCompletionRequest,
     CODER_SYSTEM_PROMPT,
     CODE_IMPLEMENTATION_PROMPT,
     COMMIT_MESSAGE_WORKER,
@@ -21,6 +22,7 @@ from main import (
     _coder_worker_system_messages,
     _commit_message_route,
     _content_text,
+    _content_has_image,
     _context_aware_route,
     _explicit_search_intent,
     _finalize_routing,
@@ -34,6 +36,7 @@ from main import (
     _is_topic_shift,
     _is_weather_lookup,
     _load_routing_rules,
+    _message_to_api,
     _needs_orchestrator,
     _normalize_ollama_ps,
     _ollama_chat_body,
@@ -55,6 +58,28 @@ from main import (
     _web_search_header,
     _wants_code_implementation,
 )
+
+
+class NullableAssistantContentTests(unittest.TestCase):
+    def test_assistant_null_content_is_accepted_and_forwarded_as_empty_text(self) -> None:
+        request = ChatCompletionRequest.model_validate({
+            "model": "spockify-auto",
+            "messages": [
+                {"role": "user", "content": "Continue the conversation."},
+                {"role": "assistant", "content": None},
+            ],
+        })
+        assistant = request.messages[1]
+        self.assertIsNone(assistant.content)
+        self.assertEqual(_content_text(assistant.content), "")
+        self.assertFalse(_content_has_image(assistant.content))
+        self.assertEqual(_message_to_api(assistant), {"role": "assistant", "content": ""})
+
+    def test_missing_content_and_invalid_content_remain_distinct(self) -> None:
+        self.assertEqual(_message_to_api(ChatMessage(role="assistant")),
+                         {"role": "assistant", "content": ""})
+        with self.assertRaises(ValueError):
+            ChatMessage.model_validate({"role": "assistant", "content": 7})
 
 
 class FollowUpDetectionTests(unittest.TestCase):
