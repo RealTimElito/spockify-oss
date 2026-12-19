@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -1146,7 +1147,7 @@ function runShell(
 ): Promise<ToolCallResult> {
   return new Promise((resolve) => {
     const child = spawnBashGroup(command, cwd);
-    const id = `shell_${Date.now().toString(36)}`;
+    const id = `shell_${randomUUID()}`;
     defaultKillRegistry.track(id, child);
     let out = '';
     let err = '';
