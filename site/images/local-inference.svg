@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-labelledby="title desc">
+  <title id="title">Local inference and routing</title>
+  <desc id="desc">An explicit model choice in IDE, CLI or chat reaches the Spockify model-provider layer, then a configured compatible endpoint. A local Ollama service and workstation GPU are the self-hosted example. Other providers are configurable, but no cloud provider is required by default.</desc>
+  <defs><style>
+    .bg{fill:#0a1422}.card{fill:#112536;stroke:#355568;stroke-width:1.5}.accent{fill:#0e3439;stroke:#55e3d8;stroke-width:2}.optional{fill:#1d203b;stroke:#8d82c4;stroke-width:1.5;stroke-dasharray:7 5}.line{fill:none;stroke:#5aaeba;stroke-width:2}.dash{fill:none;stroke:#8d82c4;stroke-width:2;stroke-dasharray:7 6}.k{fill:#89a7b9;font:600 16px system-ui,sans-serif;letter-spacing:2px}.h{fill:#eaf5fa;font:700 29px system-ui,sans-serif}.t{fill:#e6f4f8;font:650 21px system-ui,sans-serif}.s{fill:#afc4ce;font:16px system-ui,sans-serif}
+  </style></defs>
+  <rect class="bg" width="1200" height="520" rx="24"/><text class="k" x="46" y="45">SELF-HOSTED DEPLOYMENT EXAMPLE</text><text class="h" x="46" y="82">The model stays where you run it</text>
+  <rect class="card" x="46" y="150" width="220" height="182" rx="16"/><text class="t" x="68" y="190">Entry points</text><text class="s" x="68" y="228">IDE · CLI · chat</text><text class="s" x="68" y="258">Explicit model choice</text><text class="s" x="68" y="288">or configured default</text>
+  <path class="line" d="M266 241H335"/>
+  <rect class="accent" x="335" y="150" width="236" height="182" rx="16"/><text class="t" x="357" y="190">Provider layer</text><text class="s" x="357" y="228">Model ID resolution</text><text class="s" x="357" y="258">Endpoint selection</text><text class="s" x="357" y="288">Compatible API</text>
+  <path class="line" d="M571 241H639"/>
+  <rect class="card" x="639" y="150" width="240" height="182" rx="16"/><text class="t" x="661" y="190">Local inference</text><text class="s" x="661" y="228">Ollama or configured</text><text class="s" x="661" y="258">compatible endpoint</text><text class="s" x="661" y="288">on your machine</text>
+  <path class="line" d="M879 241H947"/>
+  <rect class="card" x="947" y="150" width="207" height="182" rx="16"/><text class="t" x="969" y="190">Your hardware</text><text class="s" x="969" y="228">CPU or supported</text><text class="s" x="969" y="258">GPU profile</text><text class="s" x="969" y="288">you administer</text>
+  <path class="dash" d="M453 332V387H639"/>
+  <rect class="optional" x="639" y="375" width="515" height="93" rx="16"/><text class="t" x="661" y="414">Other compatible providers</text><text class="s" x="661" y="443">Optional configuration; no cloud dependency by default</text>
+</svg>

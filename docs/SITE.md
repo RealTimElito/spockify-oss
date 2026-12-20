@@ -1,30 +1,19 @@
-# Public site (spockify.eu)
+# Public website source
 
-Static splash source of truth: `site/index.html` (also published as
-`k8s/ide-site/www/home.html` in the live `/ide` ConfigMap). Thin pages
-`site/self-host.html`, `site/product.html`, and `site/roadmap.html` ship
-beside it (live copies under `k8s/ide-site/www/`).
+`site/` is the public, editable source for Spockify's static marketing pages. `site/index.html` is the proposed apex homepage; `site/styles.css` is the shared stylesheet; `site/images/*.svg` contains editable architecture illustrations. The other existing pages are `site/product.html`, `site/self-host.html`, and `site/roadmap.html`.
 
-## Live today
+The live website currently serves `/` as the static homepage, `/chat` as the authenticated web application, `/ide` as the IDE/download area, and `/self-host`, `/product`, and `/roadmap` as static pages. Public source merging alone does **not** update those live routes. A separately reviewed static package and protected deployment are required. Asset URLs used by a deployed homepage must be included in that package; deploying HTML without its `images/` assets would break the diagrams.
 
-| Path | Backend |
-| --- | --- |
-| `/` (Exact) | `spockify-ide-site` → `home.html` (`spockify-site-apex`) |
-| `/chat` | Open WebUI (`spockify` ingress) |
-| `/api`, `/ws`, `/_app`, `/oauth`, `/static`, … | Open WebUI via Prefix `/` on the same ingress (asset roots OWUI requests) |
-| `/ide` | `spockify-ide-site` ConfigMap nginx |
-| `/home`, `/self-host`, `/product`, `/roadmap` | `spockify-ide-site` (`spockify-site-pages` rewrite → `*.html`) |
-| `/downloads/…` | `spockify-downloads` hostPath (files 200; bare `/downloads` is an index stub) |
+The editable SVGs are conceptual architecture diagrams, not application screenshots or benchmark results. Their dashed or explicitly labeled components describe proposed public functionality. An authentic IDE screenshot is still needed before the site can show an IDE walkthrough.
 
-Sign-in CTA on the splash points at `/chat`. Do not put SWE on this ingress.
+These are genuine Chromium captures of the **proposed static source preview**, not the live website or a running coding session:
 
-## Reload static only
+![Desktop preview of the proposed Spockify homepage](images/public-home-preview-desktop.png)
 
-```bash
-kubectl apply -k k8s/ide-site
-# optional: delete obsolete Exact /home ingress if pages ingress replaced it
-# kubectl -n spockify delete ingress spockify-site-home --ignore-not-found
-```
+![Mobile preview of the proposed Spockify homepage](images/public-home-preview-mobile.png)
 
-No new Open WebUI / router images for page edits. Apex rollback dump:
-`snapshots/site-apex-rollback-20260920-110015/`.
+## Local preview
+
+From the public repository root, run `python3 -m http.server 8760 -d site` and open `http://127.0.0.1:8760/`. The public-site test checks local image references and SVG integrity. Deployment-specific route rewrites such as `/self-host` are not reproduced by this simple local server; open `self-host.html` directly in preview.
+
+No page in this public source should contain credentials, internal hostnames, private evidence, or links to a private development checkout. Never copy a private source tree into this directory for publication.

@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Check the public static pages and editable diagram assets without network access."""
+from __future__ import annotations
+
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlparse
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE = ROOT / "site"
+SVG_NS = "{http://www.w3.org/2000/svg}"
+
+
+class Page(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.references: list[tuple[str, str]] = []
+        self.ids: set[str] = set()
+        self.errors: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if values.get("id"):
+            self.ids.add(values["id"] or "")
+        if tag == "img":
+            if "alt" not in values:
+                self.errors.append("image missing alt attribute")
+            if not values.get("width") or not values.get("height"):
+                self.errors.append("image missing intrinsic dimensions")
+        for attribute in ("src", "href"):
+            if values.get(attribute):
+                self.references.append((tag, values[attribute] or ""))
+
+
+def check_page(path: Path) -> list[str]:
+    parser = Page()
+    parser.feed(path.read_text(encoding="utf-8"))
+    failures = [f"{path.relative_to(ROOT)}: {message}" for message in parser.errors]
+    for tag, ref in parser.references:
+        parsed = urlparse(ref)
+        if parsed.scheme or ref.startswith("//"):
+            if parsed.scheme not in {"http", "https"}:
+                failures.append(f"{path.relative_to(ROOT)}: unsupported URL scheme {ref}")
+            continue
+        if ref.startswith("/"):
+            # Deployment routes are checked against the documented public route set.
+            if ref.split("?", 1)[0] not in {"/", "/ide", "/ide/favicon.png", "/ide/logo-128.png", "/chat", "/self-host", "/product", "/roadmap", "/downloads/spockify-docker.zip"}:
+                failures.append(f"{path.relative_to(ROOT)}: undocumented root route {ref}")
+            continue
+        if ref.startswith("#"):
+            if ref[1:] not in parser.ids:
+                failures.append(f"{path.relative_to(ROOT)}: missing fragment {ref}")
+            continue
+        local = path.parent / parsed.path
+        if not local.exists():
+            failures.append(f"{path.relative_to(ROOT)}: missing local target {ref}")
+    return failures
+
+
+def check_svg(path: Path) -> list[str]:
+    failures: list[str] = []
+    raw = path.read_text(encoding="utf-8")
+    tree = ET.fromstring(raw)
+    if tree.tag != SVG_NS + "svg":
+        failures.append(f"{path.relative_to(ROOT)}: no SVG root")
+    if tree.find(SVG_NS + "title") is None or tree.find(SVG_NS + "desc") is None:
+        failures.append(f"{path.relative_to(ROOT)}: missing title or description")
+    if not tree.attrib.get("viewBox"):
+        failures.append(f"{path.relative_to(ROOT)}: missing viewBox")
+    banned = {"script", "foreignObject", "image", "metadata"}
+    for element in tree.iter():
+        if element.tag.rsplit("}", 1)[-1] in banned:
+            failures.append(f"{path.relative_to(ROOT)}: disallowed SVG element {element.tag}")
+        for key, value in element.attrib.items():
+            if key.rsplit("}", 1)[-1].lower().startswith("on"):
+                failures.append(f"{path.relative_to(ROOT)}: event handler {key}")
+            if "href" in key.lower() or "url(" in value.lower() and "#" not in value:
+                failures.append(f"{path.relative_to(ROOT)}: external SVG reference {key}")
+    for marker in ("https://", "data:", "file://", "/home/", "192.168.", "10.1."):
+        if marker in raw:
+            failures.append(f"{path.relative_to(ROOT)}: forbidden marker {marker}")
+    return failures
+
+
+def check_markdown(path: Path) -> list[str]:
+    failures: list[str] = []
+    raw = path.read_text(encoding="utf-8")
+    for ref in re.findall(r"\]\(([^)#]+)", raw):
+        if ref.startswith("#") or urlparse(ref).scheme:
+            continue
+        if not (path.parent / ref).exists():
+            failures.append(f"{path.relative_to(ROOT)}: missing Markdown target {ref}")
+    return failures
+
+
+def main() -> int:
+    failures: list[str] = []
+    pages = sorted(SITE.glob("*.html"))
+    diagrams = sorted((SITE / "images").glob("*.svg"))
+    for page in pages:
+        failures.extend(check_page(page))
+    for diagram in diagrams:
+        failures.extend(check_svg(diagram))
+    for markdown in (ROOT / "README.md", ROOT / "docs/SITE.md"):
+        failures.extend(check_markdown(markdown))
+    if not diagrams:
+        failures.append("site/images: no editable SVGs")
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    if failures:
+        return 1
+    print(f"PASS: {len(pages)} static pages, {len(diagrams)} editable SVGs, README/site links and safety checks")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

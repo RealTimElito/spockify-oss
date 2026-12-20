@@ -1,65 +1,69 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Spockify — self-hosted coding stack</title>
-  <meta name="description" content="Self-hosted coding stack for open-weight models. One kernel. Your GPUs." />
+  <meta name="theme-color" content="#07121f" />
+  <title>Spockify — local-first AI software development</title>
+  <meta name="description" content="Spockify connects IDE and CLI through a shared coding harness, with separately routed chat and your configured models. Explore the public source and self-hosted setup." />
   <link rel="icon" type="image/png" href="/ide/favicon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="atmosphere" aria-hidden="true"></div>
-  <div class="grid-drift" aria-hidden="true"></div>
-
+  <a class="skip-link" href="#content">Skip to content</a>
   <header class="top">
-    <a class="brand-mark" href="./">
-      <img src="/ide/logo-128.png" width="36" height="36" alt="" />
-      <span>Spockify</span>
-    </a>
-    <nav>
-      <a href="/ide">IDE</a>
+    <a class="brand-mark" href="./" aria-label="Spockify home"><span class="brand-symbol" aria-hidden="true">S</span><span>Spockify</span></a>
+    <nav aria-label="Main navigation">
+      <a href="/product">How it works</a>
       <a href="/self-host">Self-host</a>
-      <a href="/product">Product</a>
       <a href="/roadmap">Roadmap</a>
+      <a href="https://github.com/RealTimElito/spockify-oss">GitHub</a>
       <a class="nav-cta" href="/chat">Sign in</a>
     </nav>
   </header>
 
-  <main>
-    <section class="hero">
-      <h1>Self-hosted coding stack for open-weight models. One kernel. Your GPUs.</h1>
-      <p class="lede">
-        Chat, IDE, and CLI on LiteLLM. Default harness is Spockify.
-        Wichy-class tool loops and OpenHands-class SWE sandboxes are optional backends — not the product.
-      </p>
-      <div class="cta-row">
-        <a class="btn primary" href="/self-host">Self-host</a>
-        <a class="btn ghost" href="/ide">Download IDE</a>
-        <a class="btn ghost" href="/chat">Sign in</a>
+  <main id="content">
+    <section class="hero page-width" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Local-first software development</p>
+        <h1 id="hero-title">Your models.<br>Your infrastructure.<br><em>Your engineering team.</em></h1>
+        <p class="lede">Spockify gives you an IDE and terminal agent powered by a shared coding harness, alongside separately routed chat. Connect your own model endpoint, work in your repository and keep changes visible through tests and review.</p>
+        <div class="cta-row">
+          <a class="btn primary" href="/self-host">Get started <span aria-hidden="true">↗</span></a>
+          <a class="btn ghost" href="https://github.com/RealTimElito/spockify-oss">Explore public source</a>
+        </div>
+        <p class="hero-footnote">Self-hosted Compose path available. Coding quality depends on model, harness and task; no general success rate is claimed.</p>
       </div>
-      <p class="meta">
-        Wichy is a local tool framework. OpenHands is a SWE sandbox.
-        Spockify is the environment both can plug into — default loop included.
-      </p>
+      <div class="hero-visual" tabindex="0" aria-label="Scrollable public architecture diagram">
+        <p class="diagram-hint">Scroll horizontally to inspect the diagram.</p>
+        <img src="images/spockify-ecosystem.svg" width="1200" height="590" alt="Spockify IDE and CLI connect to the coding harness. Chat uses a separate router. Both paths reach model-provider interfaces; Engineering Director is shown as planned." />
+        <p class="figure-caption">Public architecture. IDE and CLI share coding tools; chat uses its own router. The dashed Director integration is planned.</p>
+      </div>
     </section>
 
-    <section class="pools" aria-label="Pools">
-      <h2>Three pools</h2>
-      <ul>
-        <li><strong>Chat</strong> — UI and router. No SWE on this ingress.</li>
-        <li><strong>Coding sessions</strong> — One runHarness process per session.</li>
-        <li><strong>Eval</strong> — Canary and slices. Never the chat ingress.</li>
-      </ul>
-      <p>More GPUs add sessions. They do not raise pass@1. Quality is model × harness × slice.</p>
+    <section class="section page-width" aria-labelledby="surfaces-title">
+      <div class="section-heading"><p class="eyebrow">A connected workflow</p><h2 id="surfaces-title">Start where you work.</h2><p>Use the interface that suits the task. The coding loop stays shared across the desktop and terminal clients.</p></div>
+      <div class="feature-grid">
+        <article class="feature-card"><span class="feature-index">01 / EDITOR</span><h3>Spockify IDE</h3><p>Work in a desktop code editor with an integrated agent interface and a view of your changes.</p><a href="/ide">Explore the IDE <span aria-hidden="true">↗</span></a></article>
+        <article class="feature-card"><span class="feature-index">02 / TERMINAL</span><h3>Spockify CLI</h3><p>Run a repository-aware coding session from the command line with the same core harness.</p><a href="https://github.com/RealTimElito/spockify-oss/tree/main/packages/spockify-cli">View CLI source <span aria-hidden="true">↗</span></a></article>
+        <article class="feature-card"><span class="feature-index">03 / BROWSER</span><h3>Chat</h3><p>Talk to configured models through the web interface. Coding and evaluation workloads have separate operating paths.</p><a href="/chat">Open chat <span aria-hidden="true">↗</span></a></article>
+      </div>
     </section>
+
+    <section class="section page-width split" aria-labelledby="agent-title">
+      <div class="section-heading"><p class="eyebrow">The coding agent</p><h2 id="agent-title">An inspectable path from request to review.</h2><p>The model proposes work; the harness performs bounded repository operations. Tests and independent acceptance determine what is ready. A model reply alone is not a verified change.</p><a class="text-link" href="/product">Read how the harness works <span aria-hidden="true">↗</span></a></div>
+      <figure class="diagram" tabindex="0" aria-label="Scrollable coding-agent workflow diagram"><p class="diagram-hint">Scroll horizontally to inspect the diagram.</p><img src="images/coding-agent-lifecycle.svg" width="1200" height="540" loading="lazy" alt="Coding flow: request, repository context, unverified model proposal, bounded harness tools, tests, and a separate review and acceptance decision." /><figcaption>Workflow illustration, not a claim of measured task success.</figcaption></figure>
+    </section>
+
+    <section class="section page-width split" aria-labelledby="models-title">
+      <div class="section-heading"><p class="eyebrow">Model choice</p><h2 id="models-title">Run the models you configure.</h2><p>The public Compose setup brings chat, routing and Ollama together. IDE and CLI can use a configured compatible endpoint. Local inference is the default direction; no paid cloud service is required.</p><a class="text-link" href="/self-host">See self-hosting steps <span aria-hidden="true">↗</span></a></div>
+      <figure class="diagram" tabindex="0" aria-label="Scrollable local-inference diagram"><p class="diagram-hint">Scroll horizontally to inspect the diagram.</p><img src="images/local-inference.svg" width="1200" height="520" loading="lazy" alt="IDE, CLI or chat passes an explicit model choice through a provider layer to a local Ollama or compatible endpoint running on user-managed hardware. Other providers are optional." /><figcaption>Self-hosted topology example. Hardware support and performance vary by setup.</figcaption></figure>
+    </section>
+
+    <section class="section page-width future" aria-labelledby="direction-title"><div><p class="eyebrow">Future public capability</p><h2 id="direction-title">Optional engineering orchestration</h2><p>Engineering Director is being prepared as an optional, independently installable service. Its public package and IDE/CLI integration are not available in this repository today. Spockify’s interactive coding path works without it.</p></div><a class="btn ghost" href="/roadmap">View proposed direction</a></section>
+
+    <section class="closing page-width" aria-labelledby="closing-title"><p class="eyebrow">Build on your terms</p><h2 id="closing-title">Start with the public source.</h2><p>Follow the Compose guide, inspect the harness and choose a model that fits your hardware.</p><div class="cta-row"><a class="btn primary" href="/self-host">Self-host Spockify <span aria-hidden="true">↗</span></a><a class="btn ghost" href="https://github.com/RealTimElito/spockify-oss">Browse GitHub</a></div></section>
   </main>
-
-  <footer>
-    <p>No cloud default. This page is static. Sign in opens chat at <a href="/chat">/chat</a>.</p>
-  </footer>
+  <footer class="page-width"><span>Spockify · local-first coding</span><div><a href="/product">Product</a><a href="/roadmap">Roadmap</a><a href="https://github.com/RealTimElito/spockify-oss/blob/main/SECURITY.md">Security</a><a href="https://github.com/RealTimElito/spockify-oss">Source</a></div><p>Architecture illustrations describe interfaces and status; they are not product screenshots or benchmark results.</p></footer>
 </body>
 </html>

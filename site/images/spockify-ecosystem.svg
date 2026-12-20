@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="590" viewBox="0 0 1200 590" role="img" aria-labelledby="title desc">
+  <title id="title">Spockify public architecture</title>
+  <desc id="desc">The IDE and CLI use the shared coding harness for repository operations. Browser chat uses a separate router and does not execute workspace tools through the coding harness. Both paths use model-provider interfaces and can reach self-hosted inference. Engineering Director is a proposed optional public service.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0a1725"/><stop offset="1" stop-color="#0b1021"/></linearGradient>
+    <style>
+      .k{fill:#7898ab;font:600 16px system-ui,sans-serif;letter-spacing:2px}.h{fill:#edf8fb;font:700 29px system-ui,sans-serif}.t{fill:#dcebf0;font:650 22px system-ui,sans-serif}.s{fill:#a8bdc9;font:16px system-ui,sans-serif}.line{fill:none;stroke:#4e8d9f;stroke-width:2}.dash{fill:none;stroke:#806eb0;stroke-width:2;stroke-dasharray:7 7}.card{fill:#102436;stroke:#35546a;stroke-width:1.5}.active{fill:#0c313a;stroke:#4fe1d5;stroke-width:2}.future{fill:#1b1b38;stroke:#8779be;stroke-width:1.5;stroke-dasharray:6 5}
+    </style>
+  </defs>
+  <rect width="1200" height="590" rx="24" fill="url(#bg)"/>
+  <path d="M0 94H1200M0 470H1200" stroke="#284456" opacity=".55"/>
+  <text class="k" x="48" y="46">PUBLIC PRODUCT MAP  /  DEC 2026</text>
+  <text class="h" x="48" y="80">One environment, distinct execution paths</text>
+  <text class="k" x="48" y="132">USER SURFACES</text>
+  <rect class="card" x="48" y="155" width="240" height="91" rx="15"/>
+  <text class="t" x="69" y="194">IDE</text><text class="s" x="69" y="221">Editor + agent interface</text>
+  <rect class="card" x="305" y="155" width="240" height="91" rx="15"/>
+  <text class="t" x="326" y="194">CLI</text><text class="s" x="326" y="221">Terminal coding sessions</text>
+  <rect class="card" x="562" y="155" width="240" height="91" rx="15"/>
+  <text class="t" x="583" y="194">Chat</text><text class="s" x="583" y="221">Browser conversation</text>
+  <rect class="future" x="819" y="155" width="333" height="91" rx="15"/>
+  <text class="t" x="840" y="194">Engineering Director</text><text class="s" x="840" y="221">Optional public service · planned</text>
+  <path class="line" d="M168 246V316M425 246V316M682 246V316"/>
+  <path class="dash" d="M985 246V290H520V316"/>
+  <rect class="active" x="48" y="316" width="502" height="92" rx="17"/>
+  <text class="t" x="69" y="354">Spockify Harness</text><text class="s" x="69" y="383">Repository tools · bounded coding sessions</text>
+  <rect class="card" x="562" y="316" width="333" height="92" rx="17"/>
+  <text class="t" x="583" y="354">Chat router</text><text class="s" x="583" y="383">Conversation and model routing</text>
+  <path class="line" d="M299 408V448H475V479M728 408V448H475"/>
+  <rect class="card" x="48" y="479" width="550" height="75" rx="15"/>
+  <text class="t" x="70" y="513">Model-provider interfaces</text><text class="s" x="70" y="539">Explicit model selection and routing</text>
+  <rect class="card" x="615" y="479" width="537" height="75" rx="15"/>
+  <text class="t" x="637" y="513">Self-hosted inference</text><text class="s" x="637" y="539">Ollama + your compatible endpoint</text>
+  <path class="line" d="M598 516H615"/>
+</svg>
