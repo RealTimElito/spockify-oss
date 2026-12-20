@@ -1,4 +1,5 @@
 import type { ModelTransport } from '@spockify/ide-client';
+import { createHash } from 'node:crypto';
 import {
   codingChildTimeoutMs,
   codingSpawnCap,
@@ -68,6 +69,10 @@ export const DEFAULT_AGENT_MAX_TURNS = 48;
 export const DEFAULT_YOLO_MAX_TURNS = 80;
 export const AGENT_MAX_TURNS_HARD_CAP = 80;
 export const DEFAULT_ASK_MAX_TURNS = 12;
+
+const REPEATED_READ_NUDGE =
+  'You have read the same unchanged file repeatedly. Use the information already returned. ' +
+  'Take the next action requested by the user, or explain a real blocker; reread only if the file may have changed.';
 
 export type OpenAiToolChoice =
   | 'auto'
@@ -515,10 +520,14 @@ export async function runAgentTurn(options: {
   let writeOkCount = 0;
   let runTestsCount = 0;
   let emptyPatchThrashNudge = false;
+  let repeatedReadNudgeUsed = false;
+  let repeatedReadControlMessage: AgentMessage | undefined;
+  const repeatedReadTurns = new Map<string, number>();
   const lastRealUserText = (): string => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      if (m?.role === 'user' && m.content !== DOER_CONTINUE_INJECT) {
+      if (m?.role === 'user' && m.content !== DOER_CONTINUE_INJECT &&
+          m !== repeatedReadControlMessage) {
         return m.content;
       }
     }
@@ -527,7 +536,8 @@ export async function runAgentTurn(options: {
   /** Control nudge and a bare done|blocked line stay out of the chat transcript. */
   const present = (dropTrailingMarker: boolean): AgentMessage[] => {
     const out = messages.filter(
-      (m) => !(m.role === 'user' && m.content === DOER_CONTINUE_INJECT),
+      (m) => !(m === repeatedReadControlMessage ||
+        (m.role === 'user' && m.content === DOER_CONTINUE_INJECT)),
     );
     if (dropTrailingMarker && out.length) {
       const last = out[out.length - 1];
@@ -947,6 +957,7 @@ export async function runAgentTurn(options: {
       parallel: parallelTools,
     });
 
+    const successfulReadSignatures = new Map<string, number>();
     for (const { call, result } of outcomes) {
       if (signal?.aborted) {
         emit(onEvent, { type: 'toolKilled', id: call.id, name: call.name });
@@ -960,6 +971,12 @@ export async function runAgentTurn(options: {
       const count = detector.observe(sig);
       if (detector.shouldWarn(count)) {
         emit(onEvent, { type: 'loopWarning', signature: sig, count });
+      }
+      if (result.ok && (call.name === 'read' || call.name === 'read_file')) {
+        // LoopDetector deliberately hashes only the first 4,000 result
+        // characters. A changed suffix is a valid reread, not a stale loop.
+        const fullReadSig = `${sig}:${createHash('sha256').update(content).digest('hex')}`;
+        successfulReadSignatures.set(fullReadSig, count);
       }
       emit(onEvent, {
         type: 'toolResult',
@@ -991,6 +1008,20 @@ export async function runAgentTurn(options: {
         toolCallId: call.id,
         content,
       });
+    }
+    // The warning event alone never reaches the model. After five distinct
+    // turns with the same successful read result, provide one bounded hint.
+    // A changed file produces a different signature; no tool is blocked.
+    for (const [sig, detectorCount] of successfulReadSignatures) {
+      const readTurns = (repeatedReadTurns.get(sig) || 0) + 1;
+      repeatedReadTurns.set(sig, readTurns);
+      if (!repeatedReadNudgeUsed && !social && !isReadOnlyMode(mode) &&
+          writeOkCount === 0 && readTurns >= 5 && detector.shouldWarn(detectorCount)) {
+        repeatedReadNudgeUsed = true;
+        repeatedReadControlMessage = { role: 'user', content: REPEATED_READ_NUDGE };
+        messages.push(repeatedReadControlMessage);
+        emit(onEvent, { type: 'status', text: 'nudge: advance after repeated read' });
+      }
     }
     // Empty-patch thrash: many tests/shell without a successful write → one nudge.
     if (
