@@ -51,8 +51,8 @@ MANIFEST = """{
       "purpose": "maskable"
     }
   ],
-  "theme_color": "#0a1628",
-  "background_color": "#0a1628",
+  "theme_color": "#07121f",
+  "background_color": "#07121f",
   "display": "standalone"
 }
 """
