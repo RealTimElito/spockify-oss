@@ -6,6 +6,10 @@ Spockify is a local-first AI software development environment with a desktop IDE
 
 [Get started](#get-started) · [Website](https://spockify.eu/) · [Public source](https://github.com/RealTimElito/spockify-oss) · [Security](SECURITY.md)
 
+![Actual Spockify IDE window with a synthetic-project TypeScript file and unsigned-in chat panel](site/images/public-ide-synthetic-session.png)
+
+*Genuine public `ide-1.0.21` application capture in an isolated offline synthetic project. No sign-in, model call, or agent result is shown. [Capture provenance](docs/SITE.md#ide-capture-provenance).*
+
 ![Public Spockify architecture showing IDE and CLI on the shared coding harness, chat on a separate router, model-provider interfaces, local inference, and planned optional Engineering Director](site/images/spockify-ecosystem.svg)
 
 The solid components above describe public source. The dashed Engineering Director path is a **planned optional public service**; it is not included in this repository's current installation. Spockify's interactive coding path does not require it.
