@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540" viewBox="0 0 1200 540" role="img" aria-labelledby="title desc">
+  <title id="title">Coding agent lifecycle</title>
+  <desc id="desc">A bounded coding request moves through repository context, model proposal, harness tools, tests, and review. A failed test can start a bounded correction. Acceptance and publication are separate decisions. The diagram describes the workflow, not a measured success claim.</desc>
+  <defs><style>
+    .bg{fill:#091521}.card{fill:#102436;stroke:#36536a;stroke-width:1.5}.accent{fill:#103438;stroke:#4fe1d5;stroke-width:2}.review{fill:#202039;stroke:#9d8bd6;stroke-width:1.5}.line{fill:none;stroke:#62b7c3;stroke-width:2}.dash{fill:none;stroke:#9d8bd6;stroke-width:2;stroke-dasharray:7 6}.k{fill:#87a3b6;font:600 16px system-ui,sans-serif;letter-spacing:2px}.h{fill:#edf8fb;font:700 29px system-ui,sans-serif}.n{fill:#71e6dc;font:700 15px system-ui,sans-serif}.t{fill:#eaf3f8;font:650 21px system-ui,sans-serif}.s{fill:#abc0cc;font:16px system-ui,sans-serif}
+  </style></defs>
+  <rect class="bg" width="1200" height="540" rx="24"/><text class="k" x="45" y="44">IMPLEMENTED INTERACTIVE PATH  /  EVALUATION IS SEPARATE</text><text class="h" x="45" y="82">From request to reviewed change</text>
+  <path class="line" d="M220 206H254M450 206H484M680 206H714M910 206H944"/>
+  <rect class="card" x="45" y="130" width="175" height="155" rx="16"/><text class="n" x="64" y="159">01</text><text class="t" x="64" y="193">Request</text><text class="s" x="64" y="222">User objective</text><text class="s" x="64" y="245">and constraints</text>
+  <rect class="card" x="254" y="130" width="196" height="155" rx="16"/><text class="n" x="274" y="159">02</text><text class="t" x="274" y="193">Context</text><text class="s" x="274" y="222">Repository files</text><text class="s" x="274" y="245">and prior state</text>
+  <rect class="card" x="484" y="130" width="196" height="155" rx="16"/><text class="n" x="504" y="159">03</text><text class="t" x="504" y="193">Model</text><text class="s" x="504" y="222">Proposed edits</text><text class="s" x="504" y="245">are unverified</text>
+  <rect class="accent" x="714" y="130" width="196" height="155" rx="16"/><text class="n" x="734" y="159">04</text><text class="t" x="734" y="193">Harness</text><text class="s" x="734" y="222">Bounded read, edit</text><text class="s" x="734" y="245">and shell tools</text>
+  <rect class="card" x="944" y="130" width="211" height="155" rx="16"/><text class="n" x="964" y="159">05</text><text class="t" x="964" y="193">Verify</text><text class="s" x="964" y="222">Diff, tests and</text><text class="s" x="964" y="245">acceptance checks</text>
+  <path class="dash" d="M1048 285V330H810V345"/><text class="s" x="857" y="324">bounded correction</text>
+  <rect class="review" x="714" y="345" width="441" height="124" rx="16"/><text class="n" x="734" y="376">SEPARATE DECISION</text><text class="t" x="734" y="410">Review and acceptance</text><text class="s" x="734" y="439">Publication requires its own applicable approval.</text>
+  <rect class="card" x="45" y="345" width="617" height="124" rx="16"/><text class="n" x="65" y="376">MEASUREMENT</text><text class="t" x="65" y="410">Model × harness × task slice</text><text class="s" x="65" y="439">No success-rate claim without independent scored evidence.</text>
+</svg>

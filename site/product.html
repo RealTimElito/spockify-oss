@@ -1,65 +1,26 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Spockify product — runHarness + plugin v0</title>
-  <meta name="description" content="One kernel: runHarness. Optional plugin harness profile v0." />
+  <title>How Spockify works</title>
+  <meta name="description" content="Explore Spockify's public coding workflow, model integration and verification boundaries." />
   <link rel="icon" type="image/png" href="/ide/favicon.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="atmosphere" aria-hidden="true"></div>
-  <div class="grid-drift" aria-hidden="true"></div>
-
+  <a class="skip-link" href="#content">Skip to content</a>
   <header class="top">
-    <a class="brand-mark" href="./">
-      <img src="/ide/logo-128.png" width="36" height="36" alt="" />
-      <span>Spockify</span>
-    </a>
-    <nav>
-      <a href="/ide">IDE</a>
-      <a href="/self-host">Self-host</a>
-      <a href="/roadmap">Roadmap</a>
-      <a class="nav-cta" href="/chat">Sign in</a>
-    </nav>
+    <a class="brand-mark" href="./" aria-label="Spockify home"><span class="brand-symbol" aria-hidden="true">S</span><span>Spockify</span></a>
+    <nav aria-label="Main navigation"><a href="/ide">IDE</a><a href="/self-host">Self-host</a><a href="/roadmap">Roadmap</a><a href="https://github.com/RealTimElito/spockify-oss">GitHub</a><a class="nav-cta" href="/chat">Sign in</a></nav>
   </header>
-
-  <main>
-    <section class="hero">
-      <h1>One kernel. Optional plugins.</h1>
-      <p class="lede">
-        CLI, IDE, and lab share <code>@spockify/harness</code> <strong>runHarness</strong>.
-        That is the product loop — not a second Python tool runtime.
-      </p>
-    </section>
-
-    <section class="pools" aria-label="Product">
-      <h2>runHarness</h2>
-      <ul>
-        <li><strong>Default</strong> — in-process Spockify kernel for read / shell / edit.</li>
-        <li><strong>Clients</strong> — <code>spockify</code> CLI, desktop IDE, and lab all call the same loop.</li>
-        <li><strong>Phase 4</strong> — Done. Phase 5 eval stays Partial until scored SWE rides this kernel.</li>
-      </ul>
-      <h2>Plugin profile v0</h2>
-      <ul>
-        <li><strong>Opt-in</strong> — yaml under <code>~/.spockify/harnesses/</code> or project <code>.spockify/harness.yaml</code>.</li>
-        <li><strong>P4</strong> — Done. Missing or broken plugin command falls back to the Spockify kernel.</li>
-        <li><strong>Default stays kernel</strong> — plugins do not replace runHarness unless you select one.</li>
-      </ul>
-      <p>More GPUs add sessions. They do not raise pass@1. Quality is model × harness × slice.</p>
-      <div class="cta-row">
-        <a class="btn primary" href="/self-host">Self-host</a>
-        <a class="btn ghost" href="/chat">Sign in</a>
-      </div>
-    </section>
+  <main id="content" class="product-main page-width">
+    <section class="product-intro" aria-labelledby="page-title"><p class="eyebrow">How it works</p><h1 id="page-title">One coding loop. Several ways to work.</h1><p class="lede">Spockify's CLI and IDE integration use a shared Harness for repository tools. A model can propose work; tests and review establish whether the resulting change is acceptable. The available evidence does not establish a general first-attempt success rate.</p></section>
+    <section class="section" aria-labelledby="loop-title"><h2 id="loop-title">The coding lifecycle</h2><p class="product-text">A request brings repository context to the configured model. The Harness carries out bounded reads, edits and shell operations, then returns changes for tests and human or independently defined acceptance.</p><figure class="diagram" tabindex="0" aria-label="Scrollable coding lifecycle diagram"><p class="diagram-hint">Scroll horizontally to inspect the diagram.</p><img src="images/coding-agent-lifecycle.svg" width="1200" height="540" loading="lazy" alt="Request, context, model proposal, harness tools, tests and a separate review decision" /><figcaption>Conceptual workflow; no task-success claim.</figcaption></figure></section>
+    <section class="section" aria-labelledby="model-title"><h2 id="model-title">Model routing you configure</h2><p class="product-text">The Compose path includes Ollama and a routing layer. IDE and CLI can use a configured compatible model endpoint. A paid cloud provider is not required.</p><figure class="diagram" tabindex="0" aria-label="Scrollable local model diagram"><p class="diagram-hint">Scroll horizontally to inspect the diagram.</p><img src="images/local-inference.svg" width="1200" height="520" loading="lazy" alt="IDE, CLI or chat chooses a model through a provider interface to a local compatible endpoint on user-managed hardware" /><figcaption>Self-hosted deployment example; hardware limits vary.</figcaption></figure></section>
+    <section class="section" aria-labelledby="status-title"><h2 id="status-title">Current and proposed</h2><div class="feature-grid"><article class="feature-card"><span class="feature-index">PUBLIC SOURCE</span><h3>Interactive coding</h3><p>CLI, extension integration and the shared Harness are inspectable in the public repository.</p></article><article class="feature-card"><span class="feature-index">PUBLIC SOURCE</span><h3>Self-hosted chat</h3><p>Compose setup includes the web UI, routing and Ollama. Follow the published prerequisite guide.</p></article><article class="feature-card"><span class="feature-index">PROPOSED OPTION</span><h3>Engineering Director</h3><p>A portable, disabled-by-default public service is planned; it is not part of today's public install.</p></article></div></section>
+    <section class="closing" aria-labelledby="next-title"><h2 id="next-title">Explore the code and setup.</h2><p>Start from the public repository and its Compose guide.</p><div class="cta-row"><a class="btn primary" href="/self-host">Self-host</a><a class="btn ghost" href="https://github.com/RealTimElito/spockify-oss">View source</a></div></section>
   </main>
-
-  <footer>
-    <p><a href="./">Home</a> · <a href="/self-host">Self-host</a> · <a href="/chat">Sign in</a></p>
-  </footer>
+  <footer class="page-width"><span>Spockify · local-first coding</span><div><a href="/">Home</a><a href="/roadmap">Roadmap</a><a href="https://github.com/RealTimElito/spockify-oss/blob/main/SECURITY.md">Security</a></div><p>Illustrations are architectural explanations, not screenshots or benchmarks.</p></footer>
 </body>
 </html>

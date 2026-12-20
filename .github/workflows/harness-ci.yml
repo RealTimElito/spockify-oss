@@ -8,6 +8,13 @@ name: Harness CI
 permissions:
   contents: read
 jobs:
+  public-site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+    - uses: actions/checkout@v4
+    - name: Static site and SVG integrity
+      run: python3 scripts/check-public-site.py
   kernel:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

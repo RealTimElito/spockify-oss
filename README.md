@@ -1,32 +1,37 @@
-# agentHub (Spockify)
+# Spockify
 
-Self-hosted coding stack for open-weight models. One kernel. Your GPUs.
+**Your models. Your infrastructure. Your engineering team.**
 
-Chat, IDE, and CLI on LiteLLM. Default harness is Spockify. Wichy-class tool loops and OpenHands-class SWE sandboxes are optional backends — not the product.
+Spockify is a local-first AI software development environment with a desktop IDE, terminal agent and chat. The IDE and CLI share the Spockify Harness coding loop; the public Compose setup brings model routing and Ollama together. You choose the endpoint and remain responsible for accepting code changes.
 
-Quality is model × harness × slice. More GPUs add chat replicas and eval sessions. They do not raise pass@1.
+[Get started](#get-started) · [Website](https://spockify.eu/) · [Public source](https://github.com/RealTimElito/spockify-oss) · [Security](SECURITY.md)
 
-## Pools
+![Public Spockify architecture showing IDE, CLI and chat, the shared coding harness, model-provider interfaces, local inference, and planned optional Engineering Director](site/images/spockify-ecosystem.svg)
 
-Three pools. SWE and canary never share the chat ingress.
+The solid components above describe public source. The dashed Engineering Director path is a **planned optional public service**; it is not included in this repository's current installation. Spockify's interactive coding path does not require it.
 
-| Pool | Runs | Hard rule |
-| --- | --- | --- |
-| Chat | Chat UI, router, small and mid chat tags | No SWE, no multi-day benches |
-| Coding sessions | One `runHarness` process per session | One worker slot per session |
-| Eval | Canary, Lite slices, plugin tests | Never the chat ingress |
+## How coding work is handled
 
-Workstation (Compose, or the IDE plus your API) is the first way to run this. It is not the product name.
+The model can propose a change, while the shared harness performs bounded repository operations. Tests, acceptance and review remain separate from generation; an agent response alone is not a verified result.
 
-## Site
+![Coding-agent flow from request through repository context, unverified model proposal, harness tools, tests, and separate review](site/images/coding-agent-lifecycle.svg)
 
-Live: apex splash at [`/`](https://spockify.eu/), chat login at [`/chat`](https://spockify.eu/chat), IDE at [`/ide`](https://spockify.eu/ide), proposed roadmap at [`/roadmap`](https://spockify.eu/roadmap). Source: [`site/`](site/) (published via `k8s/ide-site/www/`). Details: [`docs/SITE.md`](docs/SITE.md).
+Coding quality depends on model × harness × task slice. The available bounded diagnostic is **0/1** on one non-blinded Python task, so this README makes no general success-rate or competitive claim. See [the maintenance candidate's evaluation note](docs/MAINTENANCE_RELEASE_CANDIDATE_2026-12-20.md) for its limits.
 
-Security disclosure: [`SECURITY.md`](SECURITY.md). AI Git attribution: [`docs/AI_GIT_ATTRIBUTION.md`](docs/AI_GIT_ATTRIBUTION.md).
-Deploy profiles (R1/R2 + Compose production): [`docs/DEPLOY_PROFILES.md`](docs/DEPLOY_PROFILES.md).
-Release notes from tags (local git): [`docs/RELEASE_NOTES_FROM_TAGS.md`](docs/RELEASE_NOTES_FROM_TAGS.md).
-Next source-maintenance candidate and verified limits: [`docs/MAINTENANCE_RELEASE_CANDIDATE_2026-12-20.md`](docs/MAINTENANCE_RELEASE_CANDIDATE_2026-12-20.md).
-Example agent packs (templates): [`docs/example-packs/`](docs/example-packs/).
+## Run models where you choose
+
+![Local inference path from IDE, CLI or chat through a provider interface to a user-managed compatible endpoint and hardware](site/images/local-inference.svg)
+
+The self-hosted example uses Ollama. A configured compatible provider is optional; there is no paid cloud dependency by default. Hardware and model support depend on the selected deployment profile. [Compose instructions](docker/README.md) and [deployment profiles](docs/DEPLOY_PROFILES.md) document the available paths.
+
+## Public status
+
+- **Available in public source:** Compose chat stack, CLI, desktop IDE packaging and extension integration, and the shared coding harness. The [IDE container guide](docker/ide/README.md) and [product page](site/product.html) describe their public paths.
+- **Proposed public option:** Engineering Director as an independently installable, disabled-by-default service. Its private implementation is not public product availability.
+- **Separate product:** OpenTest follows its own standalone distribution path. The public pre-alpha under `packages/opentest` is not a claim that private OpenTest V3 is published here.
+- **Current release:** consult [GitHub Releases](https://github.com/RealTimElito/spockify-oss/releases) for published artifacts; source changes and this website proposal are not deployment or release claims.
+
+[Website source](site/) · [Site deployment notes](docs/SITE.md) · [Roadmap](site/roadmap.html) · [Contribution and security policy](SECURITY.md)
 
 ## Get Started
 
@@ -88,60 +93,16 @@ compose volume). Details: [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
 Gate tracker: [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
 Vulnerability reports: [SECURITY.md](SECURITY.md) (not a legal sign-off; G7 stays Partial).
 
-## Self-host with Docker
+## Explore the source
 
-Chat UI, router (`spockify-auto`), LiteLLM, Ollama, SearXNG, Postgres.
+| Area | Public source | What it contains |
+| --- | --- | --- |
+| Coding loop | [Spockify Harness](packages/spockify-harness/) | Repository tools, bounded sessions and client contract |
+| Terminal | [Spockify CLI](packages/spockify-cli/) | Command-line coding client |
+| Desktop integration | [Spockify extension](extensions/spockify/) · [IDE container guide](docker/ide/README.md) | Editor integration and desktop packaging path |
+| Web chat | [Open WebUI integration](services/openwebui/README.md) · [router](services/router/) | Web conversation and model routing |
+| Self-hosting | [Docker guide](docker/README.md) · [deployment profiles](docs/DEPLOY_PROFILES.md) | Compose setup, prerequisites and operational limits |
+| Evaluation | [Harness evaluations](evaluations/) | Reproducible task and acceptance evidence, with limitations |
+| OpenTest pre-alpha | [OpenTest package](packages/opentest/) | Separate early public package; not the private V3 product |
 
-```bash
-cp .env.example .env    # change secrets
-./docker/run.sh         # or ./docker-run.sh — Podman if compose works, else Docker if the API is up
-```
-
-Open http://localhost:3080 and create the first account (admin).
-
-- Guide (rebuild one service, SELinux, GPU, failures): [docker/README.md](docker/README.md)
-- Downloadable kit: GitHub Release `docker-v*` or https://spockify.eu/downloads/spockify-docker.zip
-- Pack locally: `make docker-kit` then `./scripts/publish-docker-kit.sh` (downloads host)
-
-NVIDIA GPU: `make gpu` or `./docker/run.sh --gpu` (Podman also gets CDI). Authorized security demo: `make demo-gpu` (not unfiltered). See [docker/README.md](docker/README.md).
-
-## Open WebUI
-
-Vendored at `services/openwebui/upstream/` — **v0.9.6** + Spockify edits.
-
-- Build/deploy: [services/openwebui/README.md](services/openwebui/README.md)
-- **Upgrade / touch-list (stock vs Spockify-only):** [docs/SPOCKIFY_OPENWEBUI_TOUCHLIST.md](docs/SPOCKIFY_OPENWEBUI_TOUCHLIST.md)
-- **Desktop IDE (plan):** [docs/SPOCKIFY_DESKTOP_IDE_PLAN.md](docs/SPOCKIFY_DESKTOP_IDE_PLAN.md) — Cursor-like code-oss app; Ghost Monaco stays web-only for now
-- **Cursor clone build plan:** [docs/SPOCKIFY_CURSOR_CLONE_BUILD_PLAN.md](docs/SPOCKIFY_CURSOR_CLONE_BUILD_PLAN.md) — parallel agents closing MVP → clone v1
-
-**New features:** prefer `routers/spockify.py`, `/spockify/*` routes, `Spockify*.svelte`, and the router service — not deep stock file edits when avoidable. Do not refactor existing stock patches into modules unless explicitly asked.
-
-## Spockify Desktop IDE
-
-Catalog under [`apps/spockify-ide/`](apps/spockify-ide/) (WS-A shell + Remote SSH). AI extension: `extensions/spockify/` (WS-B/C/D). Shared packages: `packages/spockify-*`.
-
-Local run: `make ide` — [docker/ide/README.md](docker/ide/README.md).
-
-## Spockify CLI
-
-Claude Code–style terminal agent: [`packages/spockify-cli/`](packages/spockify-cli/) — device link+code login, tool loop (read/edit/grep/shell).
-
-```bash
-make build-cli
-spockify login          # browser approve → virtual key
-spockify "fix the bug"
-```
-
-See [packages/spockify-cli/README.md](packages/spockify-cli/README.md). Device routes live in OpenWebUI (`/api/v1/spockify/cli/...`); redeploy OWUI to enable login.
-
-MVP (~9k+ LOC) on code-oss — Cursor-like surfaces thickening overnight; see phase scorecard.
-
-- App README (remote-first AI, P0 SSH, OSS models): [apps/spockify-ide/README.md](apps/spockify-ide/README.md)
-- **Cursor clone build plan (parallel agents):** [docs/SPOCKIFY_CURSOR_CLONE_BUILD_PLAN.md](docs/SPOCKIFY_CURSOR_CLONE_BUILD_PLAN.md)
-- **Post–clone-v1 roadmap:** [docs/SPOCKIFY_CURSOR_CLONE_ROADMAP.md](docs/SPOCKIFY_CURSOR_CLONE_ROADMAP.md)
-- **Phase status (honest scorecard):** [docs/SPOCKIFY_IDE_PHASE_STATUS.md](docs/SPOCKIFY_IDE_PHASE_STATUS.md) — overnight continued (ext **0.5.5**): Apply/checkpoints UX + Agents/Ctrl+K polish retained. Still not full Cursor/Claude Code parity.
-- **Phase plans:** [1 Runtime](docs/SPOCKIFY_IDE_PHASE1_RUNTIME_PLAN.md) · [2 UI](docs/SPOCKIFY_IDE_PHASE2_UI_PLAN.md) · [3 Indexing](docs/SPOCKIFY_IDE_PHASE3_INDEXING_PLAN.md) · [4 Composer](docs/SPOCKIFY_IDE_PHASE4_COMPOSER_PLAN.md) · [5 Terminal](docs/SPOCKIFY_IDE_PHASE5_TERMINAL_PLAN.md) · [6 Cloud](docs/SPOCKIFY_IDE_PHASE6_CLOUD_PLAN.md) · [7 Packaging](docs/SPOCKIFY_IDE_PHASE7_PACKAGING_PLAN.md)
-- MVP checklist snapshot: [docs/SPOCKIFY_CURSOR_CLONE_CHECKLIST.md](docs/SPOCKIFY_CURSOR_CLONE_CHECKLIST.md)
-- AppImage: [apps/spockify-ide/docs/APPIMAGE.md](apps/spockify-ide/docs/APPIMAGE.md)
-- Fetch code-oss: [`./scripts/fetch-code-oss.sh`](scripts/fetch-code-oss.sh)
-- Remote SSH spike: [apps/spockify-ide/docs/REMOTE_SSH.md](apps/spockify-ide/docs/REMOTE_SSH.md)
+For responsible disclosure, see [SECURITY.md](SECURITY.md). For contributions involving generated code or commits, follow [AI Git attribution](docs/AI_GIT_ATTRIBUTION.md). Public changes go through ordinary review; publication of previously private components and production deployment require their own applicable approvals.
