@@ -105,6 +105,8 @@ def main() -> int:
         raw = page.read_text(encoding="utf-8")
         if 'href="images/spockify-app.svg"' not in raw or 'href="images/favicon.ico"' not in raw or 'src="images/spockify-on-dark.svg"' not in raw:
             failures.append(f"{page.relative_to(ROOT)}: missing public logo or favicon")
+        if raw.count('content="https://spockify.eu/ide/spockify-social.png"') != 2 or 'content="summary"' not in raw:
+            failures.append(f"{page.relative_to(ROOT)}: missing local social card binding")
         if 'brand-symbol' in raw or '/ide/logo-128.png' in raw:
             failures.append(f"{page.relative_to(ROOT)}: obsolete brand mark")
     for diagram in diagrams:
@@ -117,6 +119,7 @@ def main() -> int:
         (SITE / "images/spockify-on-dark.svg", ROOT / "assets/brand/spockify-on-dark.svg"),
         (SITE / "images/spockify-app.svg", ROOT / "assets/brand/spockify-app.svg"),
         (SITE / "images/favicon.ico", ROOT / "assets/brand/favicon.ico"),
+        (SITE / "images/spockify-social.png", ROOT / "assets/brand/spockify-app-1024.png"),
         (ROOT / "assets/spockify-icon.png", ROOT / "assets/brand/spockify-app-1024.png"),
         (ROOT / "extensions/spockify/media/spockify-icon.png", ROOT / "assets/brand/spockify-app-256.png"),
         (ROOT / "extensions/spockify/media/spockify-icon-128.png", ROOT / "assets/brand/spockify-app-128.png"),
@@ -127,6 +130,15 @@ def main() -> int:
     activity_paths = [node.get("d") for node in ET.parse(ROOT / "extensions/spockify/media/spockify-activity.svg").iter(SVG_NS + "path")]
     if mark_paths != activity_paths:
         failures.append("extensions/spockify/media/spockify-activity.svg: changed approved mark geometry")
+    approved_wordmark_paths = [node.get("d") for node in ET.parse(ROOT / "assets/brand/spockify-on-dark.svg").iter(SVG_NS + "path")]
+    banner = ET.parse(SITE / "images/spockify-banner.svg")
+    embedded_wordmark = banner.find(f".//{SVG_NS}g[@id='approved-wordmark']")
+    if embedded_wordmark is None or [node.get("d") for node in embedded_wordmark.iter(SVG_NS + "path")] != approved_wordmark_paths:
+        failures.append("site/images/spockify-banner.svg: changed approved wordmark geometry")
+    if ">S</text>" in (SITE / "images/spockify-banner.svg").read_text(encoding="utf-8"):
+        failures.append("site/images/spockify-banner.svg: obsolete S glyph")
+    if 'src="assets/brand/spockify-app.svg"' not in (ROOT / "README.md").read_text(encoding="utf-8"):
+        failures.append("README.md: missing approved brand image")
     if not diagrams:
         failures.append("site/images: no editable SVGs")
     for failure in failures:
