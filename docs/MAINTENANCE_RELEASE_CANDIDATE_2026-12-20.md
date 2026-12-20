@@ -1,8 +1,8 @@
 # Spockify source-maintenance release candidate — 20 December 2026
 
 This is a **candidate**, not a published release. It describes the public
-source through `9338411c049ba0acf54eb50b5601e6bd020c2e15` (merged
-[PR #28](https://github.com/RealTimElito/spockify-oss/pull/28)). The latest
+source through `d66939cc14cd8af5d7105e3989afd8302abe1e22` (merged
+[PR #30](https://github.com/RealTimElito/spockify-oss/pull/30)). The latest
 published GitHub release is still `ide-1.0.21`; that IDE binary was not rebuilt
 from this source. No source-maintenance version or tag has been selected.
 
@@ -14,6 +14,8 @@ from this source. No source-maintenance version or tag has been selected.
 | [PR #26](https://github.com/RealTimElito/spockify-oss/pull/26), merged at `a2514cbc53ba9a6fc413ab87343d390c385b671a` | The Cosign installer action uses its reviewed v4.1.4 pin. The installed Cosign tool remains v3.1.3. | [Postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50397518526) passed at that commit. |
 | [PR #27](https://github.com/RealTimElito/spockify-oss/pull/27), merged at `2985b3316e0f3df8445ca9ddf80b7c053658907f` | The public chat router accepts `null` content for an assistant history message and sends empty text upstream; user, system and tool messages still require content. | Focused positive and negative validator/HTTP tests passed; [postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50412624161) passed at that commit. The wider router test suite remains non-green as described below. |
 | [PR #28](https://github.com/RealTimElito/spockify-oss/pull/28), merged at `9338411c049ba0acf54eb50b5601e6bd020c2e15` | Cancelling a Harness shell retains its original process-group target for bounded escalation, rejects duplicate tool IDs and checks original-group ownership before delayed SIGKILL. | Focused cancellation tests and the 201-test Harness suite passed; [postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50557445394) passed at this exact commit. |
+| [PR #29](https://github.com/RealTimElito/spockify-oss/pull/29), merged at `9a8b173bad96cb9cdea9778d382da6db951f4dca` | Added the public source-maintenance note and README link; runtime behavior is unchanged. | [Postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50641728784) passed at that commit. |
+| [PR #30](https://github.com/RealTimElito/spockify-oss/pull/30), merged at `d66939cc14cd8af5d7105e3989afd8302abe1e22` | The coding Harness accepts exact `assistant.functions.read` / `.glob` aliases only when those tools were offered, and rejects hidden registered tool calls before execution. | Build, 208 Harness tests, clean-archive publication-boundary checks, separate model review and [postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50643549940) passed. This does not establish a successful coding-task run. |
 
 ## Install and verification
 
@@ -25,9 +27,9 @@ the optional GPU path. `make demo-gpu` requires a working NVIDIA driver and
 container GPU access; source tests or Compose validation do not establish
 native GPU compatibility.
 
-The public source at `9338411c049ba0acf54eb50b5601e6bd020c2e15` passed
+The public source at `d66939cc14cd8af5d7105e3989afd8302abe1e22` passed
 the three hosted Harness CI jobs (`kernel`, `cli`, `production-secrets`) in
-[run 50557445394](https://github.com/RealTimElito/spockify-oss/actions/runs/50557445394).
+[run 50643549940](https://github.com/RealTimElito/spockify-oss/actions/runs/50643549940).
 That run is source/build/CI evidence, not a clean installation, Fedora GPU
 demonstration, or signed release-artifact verification. Check the exact release
 commit and run the applicable build, regression, publication-boundary and
@@ -47,6 +49,9 @@ artifact checks again before creating a tag or publishing assets.
 - Cancellation is deliberately fail-closed if no original process-group
   member survives when escalation is due. A late child created by a TERM trap
   may therefore remain; unconditional descendant cleanup is not claimed.
+- The qualified tool-name correction addresses one observed Harness failure.
+  The preserved bounded coding attempt still completed zero of one tasks; no
+  successful coding-task evaluation or installed CLI qualification is claimed.
 - This candidate contains public general-purpose source and documentation.
   It does not include private OpenTest V3, Engineering Director, AOF,
   credentials, operational infrastructure, or private Git history.
