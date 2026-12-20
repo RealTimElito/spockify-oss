@@ -19,7 +19,7 @@ ORIGINALS = {
     "favicon.ico": "a3535ee05c1835d80ef80c11e4fc9b607410fdfd2b03f0a1c21592ce21019ad8",
     "favicon.svg": "3338ff01708a1f3ed97cb768787a6e85e077b9ae9cd8fb24f0f167522e903e29",
     "logo.png": "d68c7b9e0f245c8781dd0359cb1f64250ae074ed15d48f34546c15cc1a36bfa3",
-    "site.webmanifest": "d8560290a03e33d6a55a20a0e507036040e1810c1caf95e659fbf5bdb6fe3830",
+    "site.webmanifest": "df04568126c6df33934502d2b2d79af8cabe3a9b185bc52d757ba1b5d90f22d5",
     "splash-dark.png": "093b7b2a5d6236a3120f9e0635200d30aa6c17016b6e0e467b011f7cd695e04d",
     "splash.png": "093b7b2a5d6236a3120f9e0635200d30aa6c17016b6e0e467b011f7cd695e04d",
     "web-app-manifest-192x192.png": "a39269bf0c487cc11357320992b4c5fb4a1f601c22de0acfdaf9ca3b7adc5748",
