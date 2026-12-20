@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title desc">
+  <title id="title">Public Compose deployment profiles</title>
+  <desc id="desc">The public repository documents a default Workstation Compose profile and an explicitly selected Production profile with fail-closed prerequisites. Production still requires the separate readiness gates. Shared SaaS is out of scope. The diagram does not claim production certification.</desc>
+  <defs><style>
+    .bg{fill:#091521}.work{fill:#11333b;stroke:#66e4d9;stroke-width:2}.prod{fill:#22223f;stroke:#b6a8f3;stroke-width:2}.scope{fill:#122536;stroke:#476779;stroke-width:2;stroke-dasharray:8 6}.k{fill:#9db6c6;font:700 16px system-ui,sans-serif;letter-spacing:2px}.h{fill:#eff8fb;font:700 30px system-ui,sans-serif}.t{fill:#eff8fb;font:700 23px system-ui,sans-serif}.s{fill:#c8dce4;font:17px system-ui,sans-serif}.muted{fill:#b8c4d1;font:16px system-ui,sans-serif}.tag{fill:#66e4d9;font:700 15px system-ui,sans-serif}.violet{fill:#c8b9ff;font:700 15px system-ui,sans-serif}
+  </style></defs>
+  <rect class="bg" width="1200" height="640" rx="24"/>
+  <text class="k" x="46" y="45">PUBLIC COMPOSE SETUP</text><text class="h" x="46" y="86">Choose a documented runtime profile</text>
+  <rect class="work" x="46" y="127" width="529" height="330" rx="18"/>
+  <text class="tag" x="72" y="164">DEFAULT</text><text class="t" x="72" y="204">Workstation</text>
+  <text class="s" x="72" y="244">Local Compose development and smoke</text>
+  <text class="s" x="72" y="282">•  ./docker/run.sh or make up</text>
+  <text class="s" x="72" y="317">•  Podman or Docker prerequisite checks</text>
+  <text class="s" x="72" y="352">•  Host shell permitted for coding sessions</text>
+  <text class="s" x="72" y="387">•  GPU path is optional and checked</text>
+  <text class="muted" x="72" y="430">Local workstation path, not operator production</text>
+  <rect class="prod" x="625" y="127" width="529" height="330" rx="18"/>
+  <text class="violet" x="651" y="164">EXPLICIT SELECTION</text><text class="t" x="651" y="204">Production profile</text>
+  <text class="s" x="651" y="244">SPOCKIFY_PRODUCTION=1</text>
+  <text class="s" x="651" y="282">•  Real secrets; signup disabled</text>
+  <text class="s" x="651" y="317">•  Loopback service binds</text>
+  <text class="s" x="651" y="352">•  bwrap or Podman isolation required</text>
+  <text class="s" x="651" y="387">•  Pinned images and readiness gates</text>
+  <text class="muted" x="651" y="430">Fail-closed preflight; see gate tracker</text>
+  <rect class="scope" x="46" y="491" width="1108" height="93" rx="16"/>
+  <text class="t" x="72" y="528">Shared SaaS is out of scope</text>
+  <text class="s" x="72" y="559">Profile documentation does not promote partial or red readiness gates, or certify any deployment.</text>
+  <text class="muted" x="46" y="617">Source: docs/DEPLOY_PROFILES.md and docs/PRODUCTION_READINESS.md</text>
+</svg>

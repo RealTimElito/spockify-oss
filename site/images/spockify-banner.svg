@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="420" viewBox="0 0 1600 420" role="img" aria-labelledby="title desc">
+  <title id="title">Spockify branded banner</title>
+  <desc id="desc">Dark navy Spockify banner with cyan, violet and emerald linework and the words Your models. Your infrastructure. Your engineering team. This is branding, not a feature or performance claim.</desc>
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#07121f"/><stop offset="1" stop-color="#10263a"/></linearGradient>
+    <linearGradient id="signal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#66e4d9"/><stop offset=".55" stop-color="#b6a8f3"/><stop offset="1" stop-color="#66dda8"/></linearGradient>
+  </defs>
+  <rect width="1600" height="420" rx="26" fill="url(#ground)"/>
+  <path d="M0 335H1600M0 365H1600M0 395H1600M1230 0V420M1300 0V420M1370 0V420M1440 0V420M1510 0V420" stroke="#24465b" stroke-width="1" opacity=".55"/>
+  <circle cx="1310" cy="200" r="184" fill="none" stroke="#66e4d9" stroke-width="2" opacity=".33"/>
+  <circle cx="1310" cy="200" r="135" fill="none" stroke="#b6a8f3" stroke-width="2" opacity=".48"/>
+  <circle cx="1310" cy="200" r="86" fill="none" stroke="#66dda8" stroke-width="2" opacity=".62"/>
+  <path d="M1180 268L1280 166L1352 235L1442 142" fill="none" stroke="url(#signal)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="1180" cy="268" r="9" fill="#66e4d9"/><circle cx="1280" cy="166" r="9" fill="#66e4d9"/><circle cx="1352" cy="235" r="9" fill="#b6a8f3"/><circle cx="1442" cy="142" r="9" fill="#66dda8"/>
+  <rect x="72" y="61" width="75" height="75" rx="19" fill="#66e4d9"/>
+  <text x="109" y="116" fill="#07121f" font-family="system-ui,sans-serif" font-size="55" font-weight="850" text-anchor="middle">S</text>
+  <text x="172" y="113" fill="#eff8fb" font-family="system-ui,sans-serif" font-size="67" font-weight="760" letter-spacing="-3">Spockify</text>
+  <text x="74" y="197" fill="#9fc5d2" font-family="system-ui,sans-serif" font-size="20" font-weight="680" letter-spacing="4">LOCAL-FIRST SOFTWARE DEVELOPMENT</text>
+  <text x="72" y="259" fill="#eff8fb" font-family="system-ui,sans-serif" font-size="40" font-weight="700">Your models. Your infrastructure.</text>
+  <text x="72" y="313" fill="#66e4d9" font-family="system-ui,sans-serif" font-size="40" font-weight="700">Your engineering team.</text>
+  <text x="74" y="374" fill="#b5cad4" font-family="system-ui,sans-serif" font-size="18">Public source · self-hosted options · human review</text>
+</svg>
