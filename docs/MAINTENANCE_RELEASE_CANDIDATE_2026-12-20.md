@@ -1,8 +1,8 @@
 # Spockify source-maintenance release candidate — 20 December 2026
 
 This is a **candidate**, not a published release. It describes the public
-source through `96fd2d400d0bd5e0711d4310c4df0d6c78800461` (merged
-[PR #32](https://github.com/RealTimElito/spockify-oss/pull/32)). The latest
+source through `22f82bfe68fb2a6648a85229ebdfab8214286cf6` (merged
+[PR #34](https://github.com/RealTimElito/spockify-oss/pull/34)). The latest
 published GitHub release is still `ide-1.0.21`; that IDE binary was not rebuilt
 from this source. No source-maintenance version or tag has been selected.
 
@@ -18,6 +18,8 @@ from this source. No source-maintenance version or tag has been selected.
 | [PR #30](https://github.com/RealTimElito/spockify-oss/pull/30), merged at `d66939cc14cd8af5d7105e3989afd8302abe1e22` | The coding Harness accepts exact `assistant.functions.read` / `.glob` aliases only when those tools were offered, and rejects hidden registered tool calls before execution. | Build, 208 Harness tests, clean-archive publication-boundary checks, separate model review and [postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50643549940) passed. This does not establish a successful coding-task run. |
 | [PR #31](https://github.com/RealTimElito/spockify-oss/pull/31), merged at `27e4d955e84e67d691f16c84cada9e3ec35ca5ba` | Refreshed this candidate note through PR #30; runtime behavior is unchanged. | [Postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50644110802) passed at that commit. |
 | [PR #32](https://github.com/RealTimElito/spockify-oss/pull/32), merged at `96fd2d400d0bd5e0711d4310c4df0d6c78800461` | The CLI no longer selects a shell LiteLLM master key for an unrelated remote base URL merely because a lab flag is set. Local loopback, literal RFC1918 and the exact configured `.local` lab host retain the fallback; explicit API keys and saved same-stack credentials keep their existing behavior. | The synthetic public test failed on the prior public source and passed after the correction. Clean public dependency installs/builds, 98 CLI tests, 75-file publication-boundary checks, separate source/dependency review and [postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50645261578) passed. No real credential or network request was used in the test. |
+| [PR #33](https://github.com/RealTimElito/spockify-oss/pull/33), merged at `95ddd1e5df137e23859f2f33b1fb3362b15bfe49` | Refreshed this candidate note through the CLI key correction; runtime behavior is unchanged. | [Postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50645969672) passed at that commit. |
+| [PR #34](https://github.com/RealTimElito/spockify-oss/pull/34), merged at `22f82bfe68fb2a6648a85229ebdfab8214286cf6` | After five separate turns return the same successful file-read result, the Harness gives the coding agent one internal nudge to advance or state a blocker. Changed results, successful writes and read-only turns are not nudged; tool and permission controls are unchanged. | Clean public builds and 216 Harness tests passed, including eight synthetic loop cases. Independent source/publication review, clean-archive boundary checks over 75 frozen V2 files and all three [PR checks](https://github.com/RealTimElito/spockify-oss/actions/runs/50646755595) passed. No successful coding task or native installed run is claimed. |
 
 ## Install and verification
 
@@ -29,9 +31,9 @@ the optional GPU path. `make demo-gpu` requires a working NVIDIA driver and
 container GPU access; source tests or Compose validation do not establish
 native GPU compatibility.
 
-The public source at `96fd2d400d0bd5e0711d4310c4df0d6c78800461` passed
+The public source at `22f82bfe68fb2a6648a85229ebdfab8214286cf6` passed
 the three hosted Harness CI jobs (`kernel`, `cli`, `production-secrets`) in
-[run 50645261578](https://github.com/RealTimElito/spockify-oss/actions/runs/50645261578).
+[run 50646917715](https://github.com/RealTimElito/spockify-oss/actions/runs/50646917715).
 That run is source/build/CI evidence, not a clean installation, Fedora GPU
 demonstration, or signed release-artifact verification. Check the exact release
 commit and run the applicable build, regression, publication-boundary and
@@ -52,11 +54,16 @@ artifact checks again before creating a tag or publishing assets.
   member survives when escalation is due. A late child created by a TERM trap
   may therefore remain; unconditional descendant cleanup is not claimed.
 - The qualified tool-name correction addresses one observed Harness failure.
-  The preserved bounded coding attempt still completed zero of one tasks; no
-  successful coding-task evaluation or installed CLI qualification is claimed.
+  A subsequent bounded diagnostic confirmed that the aliases resolved but
+  still completed zero of one tasks after repeated reads. PR #34 addresses
+  that observed loop with deterministic synthetic tests only; no successful
+  coding-task evaluation or installed CLI qualification is claimed.
 - The CLI master-key correction was verified with synthetic keys on Node 22.
   No real-key transmission test, native Node 18 qualification, or installed
   CLI qualification is claimed.
+- The public Harness-client parity script reports `PHASE4-PENDING` because
+  the private kernel bridge is absent from the OSS tree. The PR #34 source
+  tests and hosted Harness CI pass, but public Phase 4 parity is not claimed.
 - This candidate contains public general-purpose source and documentation.
   It does not include private OpenTest V3, Engineering Director, AOF,
   credentials, operational infrastructure, or private Git history.
