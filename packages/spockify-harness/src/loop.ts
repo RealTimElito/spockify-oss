@@ -967,12 +967,18 @@ export async function runAgentTurn(options: {
       const content = result.ok
         ? result.content
         : `ERROR: ${result.error || result.content}`;
-      const sig = detector.signature(call.name, call.arguments, content);
+      // Equivalent successful reads may use either alias and different range
+      // arguments while returning the same bytes. Count the delivered file
+      // content, not the spelling of an otherwise redundant read request.
+      const readOk = result.ok && (call.name === 'read' || call.name === 'read_file');
+      const sig = readOk
+        ? detector.signature('read', { path: String(call.arguments.path || '') }, content)
+        : detector.signature(call.name, call.arguments, content);
       const count = detector.observe(sig);
       if (detector.shouldWarn(count)) {
         emit(onEvent, { type: 'loopWarning', signature: sig, count });
       }
-      if (result.ok && (call.name === 'read' || call.name === 'read_file')) {
+      if (readOk) {
         // LoopDetector deliberately hashes only the first 4,000 result
         // characters. A changed suffix is a valid reread, not a stale loop.
         const fullReadSig = `${sig}:${createHash('sha256').update(content).digest('hex')}`;

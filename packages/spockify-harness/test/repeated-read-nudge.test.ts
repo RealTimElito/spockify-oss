@@ -64,6 +64,38 @@ describe('repeated unchanged read guidance', () => {
     assert.equal(requests[5]!.messages.filter((m) => repeatedReadNudge.test(m.content || '')).length, 0);
   });
 
+  it('recognizes the same full file content across redundant range arguments and read aliases', async () => {
+    let turn = 0;
+    const requests: Array<{ messages: Array<{ role: string; content?: string }> }> = [];
+    const transport = {
+      async *streamChatCompletions(request: { messages: Array<{ role: string; content?: string }> }) {
+        requests.push(request);
+        turn += 1;
+        if (turn <= 5) {
+          yield { content: '', done: true, toolCalls: [{
+            id: `read-${turn}`, name: turn % 2 ? 'read' : 'read_file',
+            arguments: { path: 'TASK.md', limit: 100 + turn },
+          }] };
+          return;
+        }
+        yield { content: 'Done.', done: true };
+      },
+    } as unknown as ModelTransport;
+    const registry = new ToolRegistry();
+    for (const name of ['read', 'read_file']) {
+      registry.register({ name, description: 'Read an allowed file', mutates: false,
+        parameters: { type: 'object' } }, async () => ({ ok: true, content: 'unchanged task' }));
+    }
+    await runAgentTurn({
+      transport, registry, model: 'gpt-oss-20b', mode: 'agent',
+      messages: [{ role: 'user', content: 'Read TASK.md, then implement the function.' }],
+      cwd: process.cwd(), yolo: true, maxTurns: 6, allowCodingSpawn: false,
+      continueOnProse: false, skipRepoRepairNudge: true,
+    });
+    assert.equal(requests.length, 6);
+    assert.equal(requests[5]!.messages.filter((m) => repeatedReadNudge.test(m.content || '')).length, 1);
+  });
+
   it('does not treat a changed suffix beyond LoopDetector’s prefix as unchanged', async () => {
     const { requests, warnings } = await exerciseReadLoop({ changingSuffix: true });
     assert.deepEqual(warnings, [5]);
