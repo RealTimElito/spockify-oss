@@ -1,6 +1,6 @@
 # Spockify
 
-<img src="assets/spockify-icon.png" alt="Spockify hand-and-brain logo" width="72" height="72" />
+<img src="assets/brand/spockify-app.svg" alt="Spockify logo" width="72" height="72" />
 
 ![Spockify branded banner: Your models. Your infrastructure. Your engineering team.](site/images/spockify-banner.svg)
 
