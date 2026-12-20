@@ -1,0 +1,56 @@
+# Spockify source-maintenance release candidate — 20 December 2026
+
+This is a **candidate**, not a published release. It describes the public
+source through `9338411c049ba0acf54eb50b5601e6bd020c2e15` (merged
+[PR #28](https://github.com/RealTimElito/spockify-oss/pull/28)). The latest
+published GitHub release is still `ide-1.0.21`; that IDE binary was not rebuilt
+from this source. No source-maintenance version or tag has been selected.
+
+## Changes since the public source baseline
+
+| Public change | Operator effect | Verification |
+| --- | --- | --- |
+| [PR #25](https://github.com/RealTimElito/spockify-oss/pull/25), merged at `ef17b5a0ed32729d11fbd875df7f5ba5285b4bb1` | The Harness workspace-cascade tests carry their harmless fixtures in the public test tree, so exported-source CI can execute them. No production runtime behavior changed. | [Postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50396614251) passed at that commit. |
+| [PR #26](https://github.com/RealTimElito/spockify-oss/pull/26), merged at `a2514cbc53ba9a6fc413ab87343d390c385b671a` | The Cosign installer action uses its reviewed v4.1.4 pin. The installed Cosign tool remains v3.1.3. | [Postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50397518526) passed at that commit. |
+| [PR #27](https://github.com/RealTimElito/spockify-oss/pull/27), merged at `2985b3316e0f3df8445ca9ddf80b7c053658907f` | The public chat router accepts `null` content for an assistant history message and sends empty text upstream; user, system and tool messages still require content. | Focused positive and negative validator/HTTP tests passed; [postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50412624161) passed at that commit. The wider router test suite remains non-green as described below. |
+| [PR #28](https://github.com/RealTimElito/spockify-oss/pull/28), merged at `9338411c049ba0acf54eb50b5601e6bd020c2e15` | Cancelling a Harness shell retains its original process-group target for bounded escalation, rejects duplicate tool IDs and checks original-group ownership before delayed SIGKILL. | Focused cancellation tests and the 201-test Harness suite passed; [postmerge Harness CI](https://github.com/RealTimElito/spockify-oss/actions/runs/50557445394) passed at this exact commit. |
+
+## Install and verification
+
+The installation path is unchanged. For a CPU-only workstation, follow the
+[Get Started guide](../README.md#get-started): copy `.env.example` to `.env`,
+replace the documented secrets, then run `make up`. See the
+[Docker guide](../docker/README.md) for engine and Compose prerequisites and
+the optional GPU path. `make demo-gpu` requires a working NVIDIA driver and
+container GPU access; source tests or Compose validation do not establish
+native GPU compatibility.
+
+The public source at `9338411c049ba0acf54eb50b5601e6bd020c2e15` passed
+the three hosted Harness CI jobs (`kernel`, `cli`, `production-secrets`) in
+[run 50557445394](https://github.com/RealTimElito/spockify-oss/actions/runs/50557445394).
+That run is source/build/CI evidence, not a clean installation, Fedora GPU
+demonstration, or signed release-artifact verification. Check the exact release
+commit and run the applicable build, regression, publication-boundary and
+artifact checks again before creating a tag or publishing assets.
+
+## Known limits and release boundary
+
+- The reported Fedora 44 `make demo-gpu` failure has no available verbatim
+  error, environment record or setup logs. No root cause or Fedora 44 native
+  GPU fix is claimed. Do not disable SELinux as a generic workaround. The
+  [Docker guide](../docker/README.md) documents current GPU preflight and
+  diagnostic commands.
+- The wider public router source suite has 13 inherited failures and one
+  error on both the base before PR #27 and its corrected candidate. The
+  focused null-assistant tests passed, and hosted CI passed; this is **not**
+  a claim that the wider router suite is green.
+- Cancellation is deliberately fail-closed if no original process-group
+  member survives when escalation is due. A late child created by a TERM trap
+  may therefore remain; unconditional descendant cleanup is not claimed.
+- This candidate contains public general-purpose source and documentation.
+  It does not include private OpenTest V3, Engineering Director, AOF,
+  credentials, operational infrastructure, or private Git history.
+
+Publication still needs an exact release commit, applicable human publication
+review, artifact verification and release authorization. No public release,
+IDE binary update or deployment is performed by this candidate.

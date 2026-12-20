@@ -25,6 +25,7 @@ Live: apex splash at [`/`](https://spockify.eu/), chat login at [`/chat`](https:
 Security disclosure: [`SECURITY.md`](SECURITY.md). AI Git attribution: [`docs/AI_GIT_ATTRIBUTION.md`](docs/AI_GIT_ATTRIBUTION.md).
 Deploy profiles (R1/R2 + Compose production): [`docs/DEPLOY_PROFILES.md`](docs/DEPLOY_PROFILES.md).
 Release notes from tags (local git): [`docs/RELEASE_NOTES_FROM_TAGS.md`](docs/RELEASE_NOTES_FROM_TAGS.md).
+Next source-maintenance candidate and verified limits: [`docs/MAINTENANCE_RELEASE_CANDIDATE_2026-12-20.md`](docs/MAINTENANCE_RELEASE_CANDIDATE_2026-12-20.md).
 Example agent packs (templates): [`docs/example-packs/`](docs/example-packs/).
 
 ## Get Started
