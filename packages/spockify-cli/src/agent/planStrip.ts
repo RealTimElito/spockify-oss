@@ -20,6 +20,13 @@ export function formatPlanStrip(
   return lines.join('\n');
 }
 
+/** Durable, payload-free marker for a Harness control event that the spinner would hide. */
+export function harnessGuidanceLabel(status: string): string | undefined {
+  return status === 'guidance: repeated-read included in model request'
+    ? 'Repeated-read guidance included in model request.'
+    : undefined;
+}
+
 export function formatSwarmWorkerLine(row: {
   title?: string;
   state?: string;

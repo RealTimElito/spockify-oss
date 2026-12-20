@@ -522,6 +522,7 @@ export async function runAgentTurn(options: {
   let emptyPatchThrashNudge = false;
   let repeatedReadNudgeUsed = false;
   let repeatedReadControlMessage: AgentMessage | undefined;
+  let repeatedReadControlIncluded = false;
   const repeatedReadTurns = new Map<string, number>();
   const lastRealUserText = (): string => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -662,6 +663,10 @@ export async function runAgentTurn(options: {
       ? tools.filter((t) => allowTools.includes(t.function.name))
       : tools;
     const offeredNames = new Set(offeredTools.map((tool) => tool.function.name));
+    // Queueing a nudge on the final turn does not mean a later model request
+    // was answered. Wait for its first response before recording inclusion.
+    const guidanceInRequest = Boolean(repeatedReadControlMessage &&
+      !repeatedReadControlIncluded && messages.includes(repeatedReadControlMessage));
     try {
       for await (const chunk of transport.streamChatCompletions(
         {
@@ -676,6 +681,10 @@ export async function runAgentTurn(options: {
         },
         signal,
       )) {
+        if (guidanceInRequest && !repeatedReadControlIncluded) {
+          repeatedReadControlIncluded = true;
+          emit(onEvent, { type: 'status', text: 'guidance: repeated-read included in model request' });
+        }
         const resolved =
           chunk.workerModel ||
           (chunk.model && chunk.model !== model ? chunk.model : undefined);
