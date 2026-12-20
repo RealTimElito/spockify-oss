@@ -347,6 +347,19 @@ export function parseToolFences(text: string): ToolCallRequest[] {
   return out;
 }
 
+/** Recover a model's qualified native-tool name only when that tool was offered. */
+export function normalizeOfferedToolAlias(
+  name: string,
+  offeredTools: Array<{ function: { name: string } }>,
+): string {
+  const prefix = 'assistant.functions.';
+  if (!name.startsWith(prefix)) return name;
+  const unqualified = name.slice(prefix.length);
+  return offeredTools.some((tool) => tool.function.name === unqualified)
+    ? unqualified
+    : name;
+}
+
 function stripToolFences(text: string): string {
   return text.replace(/```tool(?:\s+\w+)?\s*\n[\s\S]*?```/gi, '').trim();
 }
@@ -638,6 +651,7 @@ export async function runAgentTurn(options: {
     const offeredTools = allowTools
       ? tools.filter((t) => allowTools.includes(t.function.name))
       : tools;
+    const offeredNames = new Set(offeredTools.map((tool) => tool.function.name));
     try {
       for await (const chunk of transport.streamChatCompletions(
         {
@@ -696,7 +710,7 @@ export async function runAgentTurn(options: {
           }
         }
         if (
-          allowCodingSpawn &&
+          allowCodingSpawn && offeredNames.has('task') &&
           !spawnRoundUsed &&
           spawnMarkerComplete(text)
         ) {
@@ -742,8 +756,12 @@ export async function runAgentTurn(options: {
       spawnBreak = null;
     }
 
+    for (const call of toolCalls) {
+      call.name = normalizeOfferedToolAlias(call.name, offeredTools);
+    }
+
     if (
-      allowCodingSpawn &&
+      allowCodingSpawn && offeredNames.has('task') &&
       !spawnRoundUsed &&
       !spawnBreak &&
       spawnMarkerComplete(text)
@@ -752,7 +770,7 @@ export async function runAgentTurn(options: {
       if (specs.length) spawnBreak = specs;
     }
 
-    if (allowCodingSpawn && !spawnRoundUsed && spawnBreak?.length) {
+    if (allowCodingSpawn && offeredNames.has('task') && !spawnRoundUsed && spawnBreak?.length) {
       const notes = stripSpawnCoding(text);
       if (notes) messages.push({ role: 'assistant', content: notes });
       const digest = await runCodingChildren({
@@ -775,9 +793,9 @@ export async function runAgentTurn(options: {
 
     const taskSpecs =
       allowCodingSpawn && !spawnRoundUsed
-        ? specsFromTaskCalls(toolCalls)
+        ? specsFromTaskCalls(toolCalls.filter((call) => offeredNames.has(call.name)))
         : [];
-    const otherCalls = toolCalls.filter((c) => c.name !== 'task');
+    const otherCalls = toolCalls.filter((c) => c.name !== 'task' || !offeredNames.has('task'));
     const spawnedThisTurn = taskSpecs.length > 0;
 
     if (spawnedThisTurn) {
@@ -884,6 +902,18 @@ export async function runAgentTurn(options: {
           name: call.name,
           toolCallId: call.id,
           content: `ERROR: ${replayErr}`,
+        });
+        continue;
+      }
+      if (!offeredNames.has(call.name)) {
+        const error = `Tool not offered on this turn: ${call.name}`;
+        emit(onEvent, {
+          type: 'toolResult', id: call.id, name: call.name,
+          ok: false, content: '', error,
+        });
+        messages.push({
+          role: 'tool', name: call.name, toolCallId: call.id,
+          content: `ERROR: ${error}`,
         });
         continue;
       }
