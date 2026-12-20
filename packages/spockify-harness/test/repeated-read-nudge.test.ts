@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import type { ModelTransport } from '@spockify/ide-client';
-import { runAgentTurn, ToolRegistry } from '../src/index';
+import { registerHarnessTools, runAgentTurn, ToolRegistry } from '../src/index';
 
 const repeatedReadNudge = /read the same unchanged file repeatedly/i;
 
@@ -48,6 +51,62 @@ async function exerciseReadLoop(opts: {
 }
 
 describe('repeated unchanged read guidance', () => {
+  it('replays the observed interleaved read/glob failure without mistaking guidance for a successful edit', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'spockify-read-replay-'));
+    const task = '# Python implementation\nImplement parse_percent(text) in src/percent.py.\n';
+    const stub = 'def parse_percent(text):\n    raise NotImplementedError\n';
+    await mkdir(join(cwd, 'src'));
+    await writeFile(join(cwd, 'TASK.md'), task);
+    await writeFile(join(cwd, 'src/percent.py'), stub);
+    const sequence = [
+      ['read', { path: 'TASK.md' }],
+      ['read_file', { path: 'TASK.md', limit: 20 }],
+      ['glob', { pattern: '**/*.py' }],
+      ['read', { path: 'TASK.md', end: 100 }],
+      ['read_file', { path: 'TASK.md' }],
+      ['read', { path: 'TASK.md', start: 1 }],
+      ['glob', { pattern: 'percent' }],
+      ['glob', { pattern: '*' }],
+      ['read', { path: 'TASK.md', limit: 100 }],
+      ['read', { path: 'TASK.md' }],
+      ['read', { path: 'src/percent.py' }],
+      ['read', { path: 'src/percent.py' }],
+    ] as const;
+    const requests: Array<{ messages: Array<{ role: string; content?: string }>; tools?: Array<{ function: { name: string } }> }> = [];
+    const statuses: string[] = [];
+    const transport = {
+      async *streamChatCompletions(request: typeof requests[number]) {
+        requests.push(request);
+        const [name, args] = sequence[requests.length - 1]!;
+        yield { content: '', done: true, toolCalls: [{
+          id: `tool-${requests.length}`, name, arguments: args,
+        }] };
+      },
+    } as unknown as ModelTransport;
+    const registry = new ToolRegistry();
+    registerHarnessTools(registry);
+    try {
+      const transcript = await runAgentTurn({
+        transport, registry, model: 'gpt-oss-20b', mode: 'agent',
+        messages: [{ role: 'user', content: 'Read TASK.md and implement src/percent.py.' }],
+        cwd, yolo: true, maxTurns: sequence.length,
+        allowCodingSpawn: false, continueOnProse: false,
+        onEvent: (event) => { if (event.type === 'status') statuses.push(event.text); },
+      });
+      assert.equal(requests.length, 12);
+      assert.equal(statuses.filter((s) => s === 'nudge: advance after repeated read').length, 1);
+      assert.equal(statuses.filter((s) => s === 'guidance: repeated-read included in model request').length, 1);
+      assert.equal(requests.slice(0, 6).every((r) => !r.messages.some((m) => repeatedReadNudge.test(m.content || ''))), true);
+      assert.equal(requests.slice(6).every((r) => r.messages.some((m) => repeatedReadNudge.test(m.content || ''))), true);
+      assert.equal(requests.every((r) => ['apply_patch', 'edit_file', 'write_file'].every((name) =>
+        r.tools?.some((tool) => tool.function.name === name))), true);
+      assert.equal(transcript.some((m) => repeatedReadNudge.test(m.content)), false);
+      assert.equal(await readFile(join(cwd, 'src/percent.py'), 'utf8'), stub);
+    } finally {
+      await rm(cwd, { recursive: true, force: true });
+    }
+  });
+
   it('gives the model one bounded nudge after five identical successful reads', async () => {
     const { requests, warnings, result } = await exerciseReadLoop();
     assert.deepEqual(warnings, [5]);
@@ -56,6 +115,32 @@ describe('repeated unchanged read guidance', () => {
       .filter((m) => repeatedReadNudge.test(m.content || '')).length, 0);
     assert.equal(requests[5]!.messages.filter((m) => repeatedReadNudge.test(m.content || '')).length, 1);
     assert.equal(result.filter((m) => repeatedReadNudge.test(m.content)).length, 0);
+  });
+
+  it('does not claim guidance reached a model when the read loop exhausts the final turn', async () => {
+    const statuses: string[] = [];
+    let turn = 0;
+    const transport = {
+      async *streamChatCompletions() {
+        turn += 1;
+        yield { content: '', done: true, toolCalls: [{
+          id: `read-${turn}`, name: 'read', arguments: { path: 'TASK.md' },
+        }] };
+      },
+    } as unknown as ModelTransport;
+    const registry = new ToolRegistry();
+    registry.register({ name: 'read', description: 'Read file', mutates: false,
+      parameters: { type: 'object' } }, async () => ({ ok: true, content: 'unchanged task' }));
+    await runAgentTurn({
+      transport, registry, model: 'gpt-oss-20b', mode: 'agent',
+      messages: [{ role: 'user', content: 'Read TASK.md, then implement the function.' }],
+      cwd: process.cwd(), yolo: true, maxTurns: 5, allowCodingSpawn: false,
+      continueOnProse: false, onEvent: (event) => {
+        if (event.type === 'status') statuses.push(event.text);
+      },
+    });
+    assert.equal(statuses.filter((s) => s === 'nudge: advance after repeated read').length, 1);
+    assert.equal(statuses.filter((s) => s === 'guidance: repeated-read included in model request').length, 0);
   });
 
   it('does not interrupt valid rereads whose results change', async () => {

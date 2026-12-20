@@ -25,6 +25,7 @@ import { runAgentTurn } from './agent/loop';
 import {
   formatPlanStrip,
   formatSwarmWorkerLine,
+  harnessGuidanceLabel,
   serializeAsk,
 } from './agent/planStrip';
 import { tryCliPlugin } from './harness/dispatch';
@@ -684,6 +685,14 @@ export async function runRepl(opts: ReplOptions): Promise<void> {
           return ans.trim();
         }),
         onEvent: (ev) => {
+          if (ev.type === 'status') {
+            const guidance = harnessGuidanceLabel(ev.text);
+            if (guidance) {
+              spinner.stop();
+              md.flush();
+              write(renderHint(guidance));
+            }
+          }
           if (ev.type === 'status' && ev.text.startsWith('auto → ')) {
             const m = /^auto → (\S+) think=(\S+)/.exec(ev.text);
             if (m) {

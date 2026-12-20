@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   formatPlanStrip,
   formatSwarmWorkerLine,
+  harnessGuidanceLabel,
   serializeAsk,
 } from '../src/agent/planStrip';
 
@@ -36,6 +37,14 @@ describe('plan strip', () => {
       formatSwarmWorkerLine({ title: 'Reader', state: 'cancelled', statusLabel: 'stopped' }),
       'Reader: stopped',
     );
+  });
+
+  it('records only the safe guidance marker, not a model instruction or file content', () => {
+    assert.equal(harnessGuidanceLabel('guidance: repeated-read included in model request'),
+      'Repeated-read guidance included in model request.');
+    assert.equal(harnessGuidanceLabel('nudge: advance after repeated read'), undefined);
+    assert.equal(harnessGuidanceLabel('model turn 5'), undefined);
+    assert.equal(harnessGuidanceLabel('nudge: apply_patch before run_tests'), undefined);
   });
 
   it('asks one question at a time', async () => {

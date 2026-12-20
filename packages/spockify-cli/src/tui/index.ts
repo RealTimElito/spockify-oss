@@ -16,7 +16,7 @@ import {
   resolveLabPinTarget,
 } from '../labPin';
 import { runAgentTurn } from '../agent/loop';
-import { formatPlanStrip, serializeAsk } from '../agent/planStrip';
+import { formatPlanStrip, harnessGuidanceLabel, serializeAsk } from '../agent/planStrip';
 import { ToolRegistry } from '../agent/registry';
 import { registerCliTools } from '../agent/tools';
 import { registerEvalTools, rememberOperatorTargets } from '../pentestEval/tools';
@@ -889,6 +889,10 @@ export async function runTui(opts: TuiOptions): Promise<void> {
           });
         },
         onEvent: (ev) => {
+          if (ev.type === 'status') {
+            const guidance = harnessGuidanceLabel(ev.text);
+            if (guidance) pushLog({ kind: 'system', text: guidance });
+          }
           if (ev.type === 'status' && ev.text.startsWith('auto → ')) {
             const m = /^auto → (\S+) think=(\S+)/.exec(ev.text);
             if (m) {
