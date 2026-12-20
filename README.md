@@ -10,6 +10,12 @@ Spockify is a local-first AI software development environment with a desktop IDE
 
 The solid components above describe public source. The dashed Engineering Director path is a **planned optional public service**; it is not included in this repository's current installation. Spockify's interactive coding path does not require it.
 
+[Explore each component and its boundaries](site/product.html#architecture). The source diagrams below distinguish the IDE's local index from CLI workspace tools and keep generated proposals separate from verification.
+
+![Public repository-context paths: IDE local index with ignore filters and separate bounded CLI Harness reads and searches](site/images/repository-context.svg)
+
+![Verification boundary from an unverified model proposal through bounded coding changes, tests, acceptance and separate review](site/images/verification-boundary.svg)
+
 ## How coding work is handled
 
 The model can propose a change, while the shared harness performs bounded repository operations. Tests, acceptance and review remain separate from generation; an agent response alone is not a verified result.

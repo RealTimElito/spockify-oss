@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">Testing and review boundary</title>
+  <desc id="desc">A model proposal remains unverified. A bounded coding session produces a diff; task-specific tests and independent acceptance evaluate it. A human or separately authorized owner decision controls publication. Failed checks can lead to bounded correction, not automatic promotion.</desc>
+  <defs><style>
+    .bg{fill:#091521}.card{fill:#112536;stroke:#37586d;stroke-width:1.5}.cyan{fill:#0d3439;stroke:#5be3d7;stroke-width:2}.violet{fill:#24203d;stroke:#a291dc;stroke-width:2}.line{fill:none;stroke:#61b8c2;stroke-width:2}.dash{fill:none;stroke:#a291dc;stroke-width:2;stroke-dasharray:7 6}.k{fill:#8ba9ba;font:600 16px system-ui,sans-serif;letter-spacing:2px}.h{fill:#eaf5fa;font:700 29px system-ui,sans-serif}.t{fill:#e9f4f8;font:650 21px system-ui,sans-serif}.s{fill:#b3c8d1;font:16px system-ui,sans-serif}.note{fill:#c4c0de;font:15px system-ui,sans-serif}
+  </style></defs>
+  <rect class="bg" width="1200" height="560" rx="24"/>
+  <text class="k" x="46" y="46">SOFTWARE CHANGE BOUNDARY</text><text class="h" x="46" y="82">Generation is not acceptance</text>
+  <rect class="card" x="46" y="147" width="241" height="139" rx="16"/><text class="k" x="68" y="177">UNVERIFIED</text><text class="t" x="68" y="213">Model proposal</text><text class="s" x="68" y="244">Text or edit intent</text>
+  <path class="line" d="M287 218H334"/>
+  <rect class="cyan" x="334" y="147" width="241" height="139" rx="16"/><text class="k" x="356" y="177">BOUNDED SESSION</text><text class="t" x="356" y="213">Harness tools</text><text class="s" x="356" y="244">Visible workspace diff</text>
+  <path class="line" d="M575 218H622"/>
+  <rect class="card" x="622" y="147" width="241" height="139" rx="16"/><text class="k" x="644" y="177">EVIDENCE</text><text class="t" x="644" y="213">Tests + acceptance</text><text class="s" x="644" y="244">Task-specific checks</text>
+  <path class="line" d="M863 218H910"/>
+  <rect class="violet" x="910" y="147" width="244" height="139" rx="16"/><text class="k" x="932" y="177">SEPARATE DECISION</text><text class="t" x="932" y="213">Review + approval</text><text class="s" x="932" y="244">Publication authority</text>
+  <path class="dash" d="M743 286V365H455V286"/>
+  <text class="note" x="516" y="351">Failed check → bounded correction</text>
+  <rect class="card" x="46" y="410" width="1108" height="93" rx="16"/><text class="t" x="69" y="444">Evaluation evidence stays separate</text><text class="s" x="69" y="472">Report the task slice, model, Harness revision, failures and limitations; do not infer a general success rate from one run.</text>
+</svg>

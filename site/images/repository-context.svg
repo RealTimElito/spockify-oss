@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+  <title id="title">Repository context paths</title>
+  <desc id="desc">The public IDE codebase package builds a local file index after ignore filters for codebase retrieval. The CLI coding Harness has a separate bounded read and search tool path. The diagram does not imply the CLI automatically uses the IDE index.</desc>
+  <defs><style>
+    .bg{fill:#091521}.card{fill:#112536;stroke:#37586d;stroke-width:1.5}.cyan{fill:#0d3439;stroke:#5be3d7;stroke-width:2}.violet{fill:#24203d;stroke:#a291dc;stroke-width:2}.line{fill:none;stroke:#61b8c2;stroke-width:2}.vline{fill:none;stroke:#a291dc;stroke-width:2}.k{fill:#8ba9ba;font:600 16px system-ui,sans-serif;letter-spacing:2px}.h{fill:#eaf5fa;font:700 29px system-ui,sans-serif}.t{fill:#e9f4f8;font:650 21px system-ui,sans-serif}.s{fill:#b3c8d1;font:16px system-ui,sans-serif}.note{fill:#c4c0de;font:15px system-ui,sans-serif}
+  </style></defs>
+  <rect class="bg" width="1200" height="560" rx="24"/>
+  <text class="k" x="46" y="46">PUBLIC REPOSITORY CONTEXT</text><text class="h" x="46" y="82">Two implemented ways to inspect a codebase</text>
+  <text class="k" x="46" y="132">IDE INDEX PATH</text>
+  <rect class="card" x="46" y="156" width="237" height="130" rx="16"/><text class="t" x="67" y="194">Repository files</text><text class="s" x="67" y="224">Workspace source</text><text class="s" x="67" y="248">under user control</text>
+  <path class="line" d="M283 221H320"/>
+  <rect class="card" x="320" y="156" width="237" height="130" rx="16"/><text class="t" x="341" y="194">Ignore rules</text><text class="s" x="341" y="224">.gitignore and</text><text class="s" x="341" y="248">.spockifyignore</text>
+  <path class="line" d="M557 221H594"/>
+  <rect class="cyan" x="594" y="156" width="262" height="130" rx="16"/><text class="t" x="615" y="194">Local codebase index</text><text class="s" x="615" y="224">Chunks + lexical search</text><text class="s" x="615" y="248">Optional vector leg</text>
+  <path class="line" d="M856 221H893"/>
+  <rect class="card" x="893" y="156" width="261" height="130" rx="16"/><text class="t" x="914" y="194">IDE context</text><text class="s" x="914" y="224">@codebase retrieval</text><text class="s" x="914" y="248">for an editor session</text>
+  <path d="M46 317H1154" stroke="#2b485b"/>
+  <text class="k" x="46" y="360">CLI / HARNESS TOOL PATH</text>
+  <rect class="card" x="46" y="382" width="237" height="117" rx="16"/><text class="t" x="67" y="420">Repository files</text><text class="s" x="67" y="449">Same project source</text>
+  <path class="vline" d="M283 441H450"/>
+  <rect class="violet" x="450" y="382" width="316" height="117" rx="16"/><text class="t" x="471" y="420">Bounded read and search</text><text class="s" x="471" y="449">Harness workspace tools</text>
+  <path class="vline" d="M766 441H893"/>
+  <rect class="card" x="893" y="382" width="261" height="117" rx="16"/><text class="t" x="914" y="420">CLI coding session</text><text class="s" x="914" y="449">Results enter model context</text>
+  <text class="note" x="46" y="534">The CLI path does not automatically consume the IDE index.</text>
+</svg>
