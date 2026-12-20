@@ -12,12 +12,12 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/* && \
     pip3 install --no-cache-dir pillow
 COPY generate_branding.py ./
+COPY verify_branding.py ./
 COPY branding/ ./prebuilt/
-# GHCR/compose builds must ship tracked branding/ PNGs (not only .gitkeep).
-# Without them generate_branding.py falls back to a tiny placeholder "S" mark.
+# GHCR/compose builds require the exact reviewed vector kit, including a valid
+# 256px PNG. File length is not an image or provenance check.
 RUN python3 generate_branding.py --prebuilt /work/prebuilt --out /out && \
-    test "$(wc -c < /out/favicon.png)" -gt 20000 || \
-      (echo "ERROR: Spockify favicon.png too small — commit services/openwebui/branding/ assets" >&2; exit 1)
+    python3 verify_branding.py /out
 
 ######## Frontend build ########
 # Debian, not Alpine: sass-embedded / rollup native bindings fail on musl
