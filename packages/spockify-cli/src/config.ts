@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isIP } from 'node:net';
 
 export const DEFAULT_BASE_URL = 'https://spockify.eu';
 /** Primary coding model (orchestrator routes code → gpt-oss-20b; codestral is fallback). */
@@ -159,20 +160,30 @@ export function liteLlmBaseForApi(baseUrl: string): string {
   }
 }
 
-/** Loopback, lab env, or RFC1918 — safe to use LITELLM_MASTER_KEY from shell. */
+/** Use the shell master key only for a local destination, never merely a lab flag. */
 function allowsEnvMasterKey(baseUrl: string): boolean {
-  if (process.env.SPOCKIFY_LAB_TWIN === '1') return true;
-  if (process.env.SPOCKIFY_LAB_HOST?.trim()) return true;
-  const host = hostKey(baseUrl).split(':')[0] || '';
-  if (host === '127.0.0.1' || host === 'localhost') return true;
-  const parts = host.split('.').map((p) => Number(p));
-  if (parts.length === 4 && parts.every((n) => Number.isFinite(n))) {
+  let host: string;
+  try {
+    const url = new URL(baseUrl.includes('://') ? baseUrl : `https://${baseUrl}`);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
+    host = url.hostname
+      .replace(/^\[|\]$/g, '').toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+  if (isIP(host) === 4) {
+    const parts = host.split('.').map(Number);
     const a = parts[0]!;
     const b = parts[1]!;
     if (a === 10) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
   }
+  // The explicitly named mDNS lab host is allowed, but not every URL just
+  // because SPOCKIFY_LAB_HOST happens to be set in this shell.
+  const labHost = process.env.SPOCKIFY_LAB_HOST?.trim().toLowerCase();
+  if (labHost && labHost.endsWith('.local') && host === labHost) return true;
   return false;
 }
 
