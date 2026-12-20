@@ -1,5 +1,7 @@
 # Spockify
 
+![Spockify branded banner: Your models. Your infrastructure. Your engineering team.](site/images/spockify-banner.svg)
+
 **Your models. Your infrastructure. Your engineering team.**
 
 Spockify is a local-first AI software development environment with a desktop IDE, terminal agent and chat. The IDE and CLI share the Spockify Harness coding loop; the public Compose setup brings model routing and Ollama together. You choose the endpoint and remain responsible for accepting code changes.
@@ -34,12 +36,20 @@ Coding quality depends on model × harness × task slice. The available bounded 
 
 The self-hosted example uses Ollama. A configured compatible provider is optional; there is no paid cloud dependency by default. Hardware and model support depend on the selected deployment profile. [Compose instructions](docker/README.md) and [deployment profiles](docs/DEPLOY_PROFILES.md) document the available paths.
 
+![Public Compose profiles: default local Workstation path, explicit fail-closed Production profile, and shared SaaS outside scope](site/images/deployment-profiles.svg)
+
+Workstation Compose is the default local path. Selecting the production profile invokes additional fail-closed prerequisites; the [readiness tracker](docs/PRODUCTION_READINESS.md) retains its separate partial and red gates. The diagram does not certify a production deployment.
+
 ## Public status
 
 - **Available in public source:** Compose chat stack, CLI, desktop IDE packaging and extension integration, and the shared coding harness. The [IDE container guide](docker/ide/README.md) and [product page](site/product.html) describe their public paths.
 - **Proposed public option:** Engineering Director as an independently installable, disabled-by-default service. Its private implementation is not public product availability.
 - **Separate product:** OpenTest follows its own standalone distribution path. The public pre-alpha under `packages/opentest` is not a claim that private OpenTest V3 is published here.
 - **Current release:** consult [GitHub Releases](https://github.com/RealTimElito/spockify-oss/releases) for published artifacts; source changes and this website proposal are not deployment or release claims.
+
+![Current public IDE and CLI coding path contrasted with a dashed future optional Engineering Director package and proposed review gates](site/images/planned-director.svg)
+
+Director is a **planned**, independently qualified public option, disabled by default if released. Its diagram is a target boundary, not an installed service or an active work mode. The seven architecture diagrams on this page separate implemented public source, documented profiles, verification gates and proposed components; the banner is branding and the IDE capture is an offline synthetic session.
 
 [Website source](site/) · [Site deployment notes](docs/SITE.md) · [Roadmap](site/roadmap.html) · [Contribution and security policy](SECURITY.md)
 
