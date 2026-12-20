@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { KillRegistry, spawnBashGroup } from './kill';
 import { ToolRegistry } from './registry';
 import type { ToolCallResult } from './types';
@@ -54,7 +55,7 @@ export function spawnTaskAgent(
   kind: TaskKind,
   parentKill?: KillRegistry,
 ): TaskAgentHandle {
-  const id = `task_${kind}_${Date.now().toString(36)}`;
+  const id = `task_${kind}_${randomUUID()}`;
   const killRegistry = new KillRegistry();
   const abort = new AbortController();
   return { id, kind, killRegistry, abort };
@@ -69,7 +70,7 @@ export function runTaskBash(
 ): Promise<ToolCallResult> {
   return new Promise((resolve) => {
     const child = spawnBashGroup(command, cwd);
-    const toolId = `${handle.id}_shell`;
+    const toolId = `${handle.id}_shell_${randomUUID()}`;
     handle.killRegistry.track(toolId, child);
     let out = '';
     let err = '';

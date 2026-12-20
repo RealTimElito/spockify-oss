@@ -21,6 +21,8 @@ Doer (build/agent): a final turn with zero tools and no structured `done` / `blo
 
 Grant/revoke are host-only (CLI `/revoke` and user confirm). `run_tests` uses the same policy broker as `shell` and rejects metacharacters. Mutating tools are serialized. Workspace paths are canonicalized (symlink escape denied).
 
+Shell cancellation on Linux sends SIGTERM to the detached process group, then may send SIGKILL within a five-second window. Delayed group escalation is allowed only while at least one member whose PID, start time and group membership were observed before SIGTERM remains alive; it still works if the shell leader exits while such a member survives. A TERM trap can create a **new** child after that snapshot and exit. If no original member remains, the registry refuses to signal the bare group number because it may have been reused. Thus cancellation is bounded best effort for late-spawned descendants, not a guarantee that every descendant is terminated. The local regression suite covers both successful escalation and this fail-closed limit; production environments needing unconditional descendant cleanup require a separately qualified stable job or cgroup boundary.
+
 ## Isolated runner (A-03 incremental)
 
 Env-gated OS jail for `shell` / `run_tests`. This is **not** a multi-tenant worker pool or a host Docker-socket runner. Each spawn gets a `SPOCKIFY_JOB_ID`; the engine socket is never mounted. Isolated jobs are admitted through a local job store (`$XDG_RUNTIME_DIR/spockify-jobs/<workspace>` or `SPOCKIFY_JOB_DIR`; not inside the workspace bind) with a concurrency cap and a redacted audit JSONL — still not an authenticated control plane. Gate status: [`docs/PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md).
