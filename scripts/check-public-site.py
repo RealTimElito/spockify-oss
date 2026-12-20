@@ -47,7 +47,7 @@ def check_page(path: Path) -> list[str]:
             continue
         if ref.startswith("/"):
             # Deployment routes are checked against the documented public route set.
-            if ref.split("?", 1)[0] not in {"/", "/ide", "/ide/favicon.png", "/ide/logo-128.png", "/chat", "/self-host", "/product", "/roadmap", "/downloads/spockify-docker.zip"}:
+            if ref.split("?", 1)[0] not in {"/", "/ide", "/chat", "/self-host", "/product", "/roadmap", "/downloads/spockify-docker.zip"}:
                 failures.append(f"{path.relative_to(ROOT)}: undocumented root route {ref}")
             continue
         if ref.startswith("#"):
@@ -102,10 +102,21 @@ def main() -> int:
     diagrams = sorted((SITE / "images").glob("*.svg"))
     for page in pages:
         failures.extend(check_page(page))
+        raw = page.read_text(encoding="utf-8")
+        if 'href="images/spockify-favicon.png"' not in raw or 'src="images/spockify-logo.png"' not in raw:
+            failures.append(f"{page.relative_to(ROOT)}: missing public logo or favicon")
+        if 'brand-symbol' in raw or '/ide/logo-128.png' in raw:
+            failures.append(f"{page.relative_to(ROOT)}: obsolete brand mark")
     for diagram in diagrams:
         failures.extend(check_svg(diagram))
     for markdown in (ROOT / "README.md", ROOT / "docs/SITE.md"):
         failures.extend(check_markdown(markdown))
+    for candidate, source in (
+        (SITE / "images/spockify-logo.png", ROOT / "services/openwebui/branding/favicon.png"),
+        (SITE / "images/spockify-favicon.png", ROOT / "services/openwebui/branding/favicon-96x96.png"),
+    ):
+        if not candidate.exists() or candidate.read_bytes() != source.read_bytes():
+            failures.append(f"{candidate.relative_to(ROOT)}: does not match published brand source")
     if not diagrams:
         failures.append("site/images: no editable SVGs")
     for failure in failures:
