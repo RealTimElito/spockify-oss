@@ -6,7 +6,12 @@
       "id": "gpt-oss-20b",
       "role": "coder",
       "pool": "spark",
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "promoted": true,
       "num_ctx": 131072,
       "num_ctx_source": "ollama /api/show model_info[\"gpt-oss.context_length\"]"
@@ -15,7 +20,12 @@
       "id": "gpt-oss-120b",
       "role": "coder",
       "pool": "spark",
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "promoted": true,
       "num_ctx": 131072,
       "num_ctx_source": "ollama /api/show model_info[\"gpt-oss.context_length\"]"
@@ -24,7 +34,12 @@
       "id": "qwen3.8-flash-next-ud-UD-Q3_K_XL",
       "role": "coder",
       "pool": "spark",
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "promoted": true,
       "num_ctx": 262144,
       "num_ctx_source": "config/litellm.yaml litellm_params.num_ctx (GGUF context_length)"
@@ -32,24 +47,46 @@
   ],
   "lab_models": [
     {
+      "id": "nemochonk-nano-95b-a7b-mxfp4",
+      "role": "general-purpose",
+      "pool": "eval",
+      "think_allowed": [
+        "low",
+        "high",
+        "max"
+      ],
+      "promoted": false,
+      "provider": "llama-server",
+      "artifact_sha256": "ddd9c24d20d8d7b0d7c0a0f20a57f547eb09296ad45817645e0c3a2baa1d6347"
+    },
+    {
       "id": "devstral-small-2",
       "role": "coder",
       "pool": "lab",
-      "think_allowed": ["off"],
+      "think_allowed": [
+        "off"
+      ],
       "promoted": false
     },
     {
       "id": "devstral-2",
       "role": "coder",
       "pool": "lab",
-      "think_allowed": ["off"],
+      "think_allowed": [
+        "off"
+      ],
       "promoted": false
     },
     {
       "id": "qwen3-coder-30b-a3b",
       "role": "coder",
       "pool": "eval",
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "promoted": false,
       "ollama_tag": "qwen3-coder:30b-a3b-q4_K_M"
     }

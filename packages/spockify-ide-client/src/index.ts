@@ -1,22 +1,26 @@
 import type { ModelTransport } from './transport';
 import type { ProviderId, SpockifyClientOptions } from './types';
 import { LocalModelsProviderStub } from './local';
+import { LlamaServerProvider, type LlamaServerOptions } from './llamaServer';
 import { RemoteSpockifyProvider } from './remote';
 
 export interface CreateTransportOptions extends SpockifyClientOptions {
   provider?: ProviderId;
+  /** Explicit local provider; no default route or model promotion. */
+  llamaServer?: LlamaServerOptions;
   ossOnly?: boolean;
 }
 
 /**
  * Resolve the active ModelTransport from settings.
- * Local is reserved; selecting it returns a stub that throws.
+ * Local requires explicit llama-server options; otherwise its reserved stub throws.
  */
 export function createModelTransport(
   options: CreateTransportOptions = {},
 ): ModelTransport {
   const provider = options.provider ?? 'remote';
   if (provider === 'local') {
+    if (options.llamaServer) return new LlamaServerProvider(options.llamaServer);
     return new LocalModelsProviderStub();
   }
   return new RemoteSpockifyProvider(options);
@@ -102,3 +106,5 @@ export type {
   CreateAgentRunRequest,
   ListAgentRunsResponse,
 } from './agents';
+
+export { LlamaServerProvider, LocalModelUnavailable, NEMOCHONK_CANDIDATE, type LlamaServerOptions, type LlamaRuntimeBinding, type LlamaReasoningEffort } from './llamaServer';

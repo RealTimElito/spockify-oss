@@ -8,6 +8,9 @@ export type CodingModelRow = {
   promoted: boolean;
   /** Eval-host Ollama tag when this catalog id is served locally. */
   ollama_tag?: string;
+  /** Explicit candidate transport, independent of production/Auto discovery. */
+  provider?: 'llama-server';
+  artifact_sha256?: string;
   /**
    * Derived context window from existing LiteLLM / Ollama metadata.
    * Omitted when the tree has no source (not a guessed GPU measurement).
@@ -59,6 +62,15 @@ export const CODING_CATALOG_V1: CodingCatalogV1 = {
     },
   ],
   lab_models: [
+    {
+      id: 'nemochonk-nano-95b-a7b-mxfp4',
+      role: 'general-purpose',
+      pool: 'eval',
+      think_allowed: ['low', 'high', 'max'],
+      promoted: false,
+      provider: 'llama-server',
+      artifact_sha256: 'ddd9c24d20d8d7b0d7c0a0f20a57f547eb09296ad45817645e0c3a2baa1d6347',
+    },
     {
       id: 'devstral-small-2',
       role: 'coder',
@@ -140,6 +152,7 @@ export function isLabCatalogId(id: string): boolean {
   const n = normCatalogId(id);
   if (!n) return false;
   return unpublishedLabModels().some((row) => {
+    if (row.provider === 'llama-server') return normCatalogId(row.id) === n;
     const rid = normCatalogId(row.id);
     return rid === n || n.startsWith(`${rid}-`) || row.pool === 'lab' && rid === n;
   });
@@ -172,7 +185,7 @@ export function codingPickerItems(
     out.push({ id, blurb, section: 'prod' });
   }
   for (const row of unpublishedLabModels(catalog)) {
-    let blurb = 'lab · unpublished';
+    let blurb = row.provider === 'llama-server' ? 'local llama-server · qualification required · not Auto' : 'lab · unpublished';
     if (row.id === 'devstral-2') blurb = 'lab · evicts 120b-hot';
     else if (row.id === 'qwen3-coder-30b-a3b') blurb = 'lab · Instruct Q4/Q8';
     out.push({ id: row.id, blurb, section: 'lab' });
@@ -184,6 +197,10 @@ function findLabRow(id: string): CodingModelRow | undefined {
   const n = normCatalogId(id);
   if (!n) return undefined;
   return unpublishedLabModels().find((row) => normCatalogId(row.id) === n);
+}
+
+export function isLlamaServerCatalogId(id: string): boolean {
+  return findLabRow(id)?.provider === 'llama-server';
 }
 
 /** Ollama tags to probe for a lab catalog id (canonical first). */
@@ -250,8 +267,9 @@ export function modelAcceptsThinkFlag(id: string): boolean {
 export function thinkingRequestFields(
   model: string,
   thinking?: string,
-): { spockify_thinking?: string } {
+): { spockify_thinking?: string; reasoning_effort?: string } {
   const t = (thinking || '').trim().toLowerCase();
+  if (isLlamaServerCatalogId(model)) return t ? { reasoning_effort: t } : {};
   if (!t || t === 'off') return {};
   if (!modelAcceptsThinkFlag(model)) return {};
   return { spockify_thinking: t };
@@ -269,6 +287,7 @@ export function isPublicProdHost(url: string): boolean {
 
 /** Clear error when a lab pin is aimed at an API that does not serve it. */
 export function formatLabModelMissingError(id: string, host: string): string {
+  if (isLlamaServerCatalogId(id)) return `${id} requires the explicit local llama-server transport and independently qualified host binding; it is not an Ollama tag or an Auto candidate.`;
   const tag = catalogOllamaTags(id)[0] || id;
   const shown = (host || 'the configured API').replace(/\/+$/, '');
   if (isPublicProdHost(shown)) {

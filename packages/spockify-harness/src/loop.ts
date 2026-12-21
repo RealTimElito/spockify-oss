@@ -169,9 +169,10 @@ function emit(
   onEvent?.(event);
 }
 
-function toApiMessages(messages: AgentMessage[]) {
+function toApiMessages(messages: AgentMessage[], nativeTools = true) {
   return messages.map((m) => {
     if (m.role === 'tool') {
+      if (!nativeTools) return { role: 'user' as const, content: `Tool result (${m.name || 'tool'}):\n${m.content}` };
       return {
         role: 'tool' as const,
         content: m.content,
@@ -180,6 +181,7 @@ function toApiMessages(messages: AgentMessage[]) {
       };
     }
     if (m.role === 'assistant' && m.toolCalls?.length) {
+      if (!nativeTools) return { role: 'assistant' as const, content: /```tool\b/.test(m.content || '') ? m.content : [m.content || '', ...m.toolCalls.map(c => '```tool\n' + JSON.stringify({ name: c.name, arguments: c.arguments ?? {} }) + '\n```')].filter(Boolean).join('\n') };
       return {
         role: 'assistant' as const,
         content: m.content || null,
@@ -671,10 +673,10 @@ export async function runAgentTurn(options: {
       for await (const chunk of transport.streamChatCompletions(
         {
           model,
-          messages: toApiMessages(messages) as never,
+          messages: toApiMessages(messages, transport.nativeToolCalls !== false) as never,
           stream: true,
-          tools: offeredTools.length ? offeredTools : undefined,
-          tool_choice: offeredTools.length
+          tools: transport.nativeToolCalls !== false && offeredTools.length ? offeredTools : undefined,
+          tool_choice: transport.nativeToolCalls !== false && offeredTools.length
             ? resolveToolChoice(options.toolChoice, turn)
             : undefined,
           ...thinkingRequestFields(model, thinking),

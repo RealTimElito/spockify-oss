@@ -36,11 +36,13 @@ function labPickerRows(): Array<{ id: string; label: string }> {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const h = require('@spockify/harness') as {
-      unpublishedLabModels?: () => Array<{ id: string }>;
+      unpublishedLabModels?: () => Array<{ id: string; provider?: string }>;
     };
     const rows = h.unpublishedLabModels?.();
     if (Array.isArray(rows) && rows.length) {
-      return rows.map((r) => {
+      // This picker currently uses RemoteSpockifyProvider. Do not advertise a
+      // local-only candidate until a qualified local transport is connected.
+      return rows.filter((r) => r.provider !== 'llama-server').map((r) => {
         const fallback = FALLBACK_LAB_ROWS.find((f) => f.id === r.id);
         return { id: r.id, label: fallback?.label || r.id };
       });
