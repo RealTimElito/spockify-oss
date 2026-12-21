@@ -19,6 +19,7 @@ export const REQUIRED_HARNESS_EXPORTS = [
   'formatSessionPin',
   'isAutoModelId',
   'isLabCatalogId',
+  'isLlamaServerCatalogId',
   'isPublicProdHost',
   'isSelectableCodingId',
   'isWriteTool',

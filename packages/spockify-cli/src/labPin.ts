@@ -1,18 +1,20 @@
 import {
   createModelTransport,
   type ModelTransport,
+  type LlamaServerOptions,
 } from '@spockify/ide-client';
 import type { ChatCompletionsRequest } from '@spockify/ide-client';
 import {
   formatLabModelMissingError,
   isLabCatalogId,
+  isLlamaServerCatalogId,
   isPublicProdHost,
   matchLabUpstreamId,
 } from '@spockify/harness';
 
 export const LOCAL_OLLAMA_BASE = 'http://127.0.0.1:11434';
 
-export type LabPinKind = 'ollama' | 'stack';
+export type LabPinKind = 'ollama' | 'stack' | 'llama-server';
 
 export type LabPinTarget = {
   baseUrl: string;
@@ -98,6 +100,7 @@ export async function resolveLabPinTarget(opts: {
   explicitBaseUrl?: string;
   apiKey?: string;
   listModels?: ListModelsFn;
+  llamaServer?: LlamaServerOptions;
 }): Promise<LabPinTarget> {
   const catalogId = (opts.catalogId || '').trim();
   const configured = normalizeUrl(
@@ -105,6 +108,14 @@ export async function resolveLabPinTarget(opts: {
   );
   if (!isLabCatalogId(catalogId)) {
     return { baseUrl: configured, apiModel: catalogId, kind: 'stack' };
+  }
+
+  if (isLlamaServerCatalogId(catalogId)) {
+    if (!opts.llamaServer) throw new Error(formatLabModelMissingError(catalogId, configured));
+    const local = createModelTransport({ provider: 'local', llamaServer: opts.llamaServer });
+    const rows = await local.listModels();
+    if (!rows.some(row => row.id === catalogId)) throw new Error('Qualified local candidate identity mismatch');
+    return { baseUrl: opts.llamaServer.baseUrl, apiModel: catalogId, kind: 'llama-server' };
   }
 
   const list: ListModelsFn =
@@ -145,6 +156,7 @@ export function remapTransportModel(
   return {
     ...inner,
     providerId: inner.providerId,
+    nativeToolCalls: inner.nativeToolCalls,
     health: () => inner.health(),
     listModels: (o) => inner.listModels(o),
     chatCompletions: (req: ChatCompletionsRequest) =>
@@ -172,7 +184,12 @@ export function openSessionTransport(opts: {
   catalogId: string;
   apiModel: string;
   apiBackend?: 'owui' | 'litellm';
+  llamaServer?: LlamaServerOptions;
 }): ModelTransport {
+  if (isLlamaServerCatalogId(opts.catalogId)) {
+    if (!opts.llamaServer) throw new Error(formatLabModelMissingError(opts.catalogId, opts.baseUrl));
+    return createModelTransport({ provider: 'local', llamaServer: opts.llamaServer });
+  }
   const inner = createModelTransport({
     apiKey: opts.apiKey || '',
     baseUrl: opts.baseUrl,

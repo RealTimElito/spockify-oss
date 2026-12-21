@@ -11,7 +11,7 @@ import {
 } from '../src/chat/modelCatalog';
 
 describe('modelCatalog', () => {
-  it('lists GPUHost chat aliases (no Kimi / MiMo)', () => {
+  it('lists Spark chat aliases (no Kimi / MiMo)', () => {
     const aliases = catalogAliases();
     assert.ok(aliases.includes('gemma4-31b'));
     assert.ok(aliases.includes('gpt-oss-120b'));
@@ -114,4 +114,9 @@ describe('modelCatalog', () => {
     assert.equal(isDeniedPickerId('mimo-v2.5'), true);
     assert.equal(isDeniedPickerId('gpt-oss-120b'), false);
   });
+});
+
+it('does not advertise a local-only unqualified Nemo candidate through the remote picker', () => {
+  const rows = mergePickerModels([{ id: 'nemochonk-nano-95b-a7b-mxfp4' }]);
+  assert.equal(rows.some(r => r.id === 'nemochonk-nano-95b-a7b-mxfp4'), false);
 });

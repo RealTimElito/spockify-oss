@@ -174,6 +174,7 @@ export {
   formatSessionPin,
   isAutoModelId,
   isLabCatalogId,
+  isLlamaServerCatalogId,
   isProdCodingPin,
   isPublicProdHost,
   isSelectableCodingId,

@@ -1,3 +1,12 @@
+import { LocalModelUnavailable, NEMOCHONK_CANDIDATE } from './llamaServer';
+
+function requireRemoteModel(model: string): void {
+  const id = (model || '').toLowerCase();
+  if (id === NEMOCHONK_CANDIDATE.id || id === NEMOCHONK_CANDIDATE.alias) {
+    throw new LocalModelUnavailable('NemoChonk requires the explicit qualified local llama-server transport; remote/Ollama fallback is disabled');
+  }
+}
+
 import type {
   AgentRun,
   AgentRunEvent,
@@ -453,6 +462,7 @@ export class RemoteSpockifyProvider implements ModelTransport {
   async chatCompletions(
     request: ChatCompletionsRequest,
   ): Promise<ChatCompletionsResponse> {
+    requireRemoteModel(request.model);
     const { payload, headers } = applyThinkingToRequest(request, {
       rawOllama: isRawOllamaBase(this.http.baseUrl),
     });
@@ -467,6 +477,7 @@ export class RemoteSpockifyProvider implements ModelTransport {
     request: ChatCompletionsRequest,
     signal?: AbortSignal,
   ): AsyncIterable<ChatStreamChunk> {
+    requireRemoteModel(request.model);
     const { payload: thinkReq, headers: thinkHeaders } =
       applyThinkingToRequest(request, {
         rawOllama: isRawOllamaBase(this.http.baseUrl),

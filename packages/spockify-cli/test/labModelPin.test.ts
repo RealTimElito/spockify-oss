@@ -58,3 +58,9 @@ describe('CLI --model lab pins', () => {
     );
   });
 });
+
+it('Nemo never probes Ollama or a production route without independent local binding', async () => {
+  let probes = 0;
+  await assert.rejects(resolveLabPinTarget({ catalogId: 'nemochonk-nano-95b-a7b-mxfp4', configuredBaseUrl: 'https://spockify.eu', listModels: async () => { probes++; return ['nemochonk-nano-95b-a7b-mxfp4']; } }), /independently qualified host binding/);
+  assert.equal(probes, 0);
+});

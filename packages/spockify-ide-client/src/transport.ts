@@ -50,6 +50,8 @@ export interface ChatStreamChunk {
  */
 export interface ModelTransport {
   readonly providerId: ProviderId;
+  /** False selects the existing harness tool-fence protocol, never a second executor. */
+  readonly nativeToolCalls?: boolean;
 
   health(): Promise<HealthStatus>;
 

@@ -15,7 +15,12 @@
       "pool": "spark",
       "role": "coder",
       "auto_eligible": true,
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "tools": true,
       "stream": true,
       "context": "131072",
@@ -29,7 +34,12 @@
       "pool": "spark",
       "role": "coder",
       "auto_eligible": true,
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "tools": true,
       "stream": true,
       "context": "131072",
@@ -43,7 +53,12 @@
       "pool": "spark",
       "role": "coder",
       "auto_eligible": false,
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "tools": true,
       "stream": true,
       "context": "262144",
@@ -54,12 +69,29 @@
   ],
   "lab_only": [
     {
+      "id": "nemochonk-nano-95b-a7b-mxfp4",
+      "promoted": false,
+      "pool": "eval",
+      "auto_eligible": false,
+      "think_allowed": [
+        "low",
+        "high",
+        "max"
+      ],
+      "tools": false,
+      "stream": false,
+      "context": "not-pinned",
+      "qualification": "host qualification required; buffered text transport only"
+    },
+    {
       "id": "devstral-small-2",
       "promoted": false,
       "pool": "lab",
       "role": "coder",
       "auto_eligible": false,
-      "think_allowed": ["off"],
+      "think_allowed": [
+        "off"
+      ],
       "tools": true,
       "stream": true,
       "context": "not-pinned",
@@ -71,7 +103,9 @@
       "pool": "lab",
       "role": "coder",
       "auto_eligible": false,
-      "think_allowed": ["off"],
+      "think_allowed": [
+        "off"
+      ],
       "tools": true,
       "stream": true,
       "context": "not-pinned",
@@ -83,7 +117,12 @@
       "pool": "eval",
       "role": "coder",
       "auto_eligible": false,
-      "think_allowed": ["off", "low", "medium", "high"],
+      "think_allowed": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
       "tools": true,
       "stream": true,
       "context": "not-pinned",

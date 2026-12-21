@@ -10,6 +10,7 @@ import {
   formatLabModelMissingError,
   formatSessionPin,
   isLabCatalogId,
+  isLlamaServerCatalogId,
   isProdCodingPin,
   isPublicProdHost,
   isSelectableCodingId,
@@ -46,11 +47,11 @@ describe('coding catalog v1', () => {
         (m) => !m.think_allowed.includes('heavy'),
       ),
     );
-    assert.equal(CODING_CATALOG_V1.lab_models.length, 3);
+    assert.equal(CODING_CATALOG_V1.lab_models.length, 4);
     const lab = unpublishedLabModels();
     assert.deepEqual(
       lab.map((r) => r.id),
-      ['devstral-small-2', 'devstral-2', 'qwen3-coder-30b-a3b'],
+      ['nemochonk-nano-95b-a7b-mxfp4', 'devstral-small-2', 'devstral-2', 'qwen3-coder-30b-a3b'],
     );
     assert.ok(lab.every((r) => r.promoted === false));
     assert.equal(lab.find((r) => r.id === 'qwen3-coder-30b-a3b')?.pool, 'eval');
@@ -117,6 +118,7 @@ describe('coding catalog v1', () => {
         'gpt-oss-20b',
         'gpt-oss-120b',
         'qwen3.8-flash-next-ud-UD-Q3_K_XL',
+        'nemochonk-nano-95b-a7b-mxfp4',
         'devstral-small-2',
         'devstral-2',
         'qwen3-coder-30b-a3b',
@@ -223,4 +225,14 @@ describe('coding catalog v1', () => {
       /lab model.*spockify\.eu.*11434/s,
     );
   });
+});
+
+it('Nemo candidate is exact, unpromoted and uses upstream effort vocabulary', () => {
+  const id = 'nemochonk-nano-95b-a7b-mxfp4';
+  assert.equal(isLlamaServerCatalogId(id), true);
+  assert.equal(isProdCodingPin(id), false);
+  assert.equal(isLabCatalogId(id + '-smaller-quant'), false);
+  assert.deepEqual(thinkingRequestFields(id, 'high'), { reasoning_effort: 'high' });
+  assert.deepEqual(thinkingRequestFields(id, 'off'), { reasoning_effort: 'off' });
+  assert.match(formatLabModelMissingError(id, 'http://127.0.0.1:8790'), /not an Ollama tag/);
 });
