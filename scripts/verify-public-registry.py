@@ -20,7 +20,7 @@ def read_package(response):
     encoding = response.headers.get('Content-Encoding', 'identity').strip().lower()
     if encoding == 'gzip':
         # urllib does not decode HTTP gzip. Bound the decoded body as well as
-        # the wire response; registry signatures are checked after decoding.
+        # the wire response; registry payloads are compared after decoding.
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as compressed:
             data = compressed.read(MAX_DOWNLOAD + 1)
     elif encoding != 'identity':
