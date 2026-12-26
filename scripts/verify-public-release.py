@@ -24,7 +24,11 @@ def reviewed(root, source):
     # source commit. The report is evidence, never a fabricated GitHub approval.
     required = {'.github/workflows/public-release.yml', 'scripts/verify-public-release.py',
                 'scripts/verify-public-registry.py', 'scripts/release-artifacts.json',
-                'scripts/release-inputs.json', 'scripts/release-tools/package-lock.json'}
+                'scripts/release-inputs.json', 'scripts/release-tools/package-lock.json',
+                'scripts/release_inputs.py', 'scripts/publication_boundary.py',
+                'scripts/publication-allowlist.json', '.github/workflows/harness-ci.yml',
+                '.github/workflows/public-release-candidate.yml', 'scripts/build-public-candidate.py',
+                'scripts/publish-public-github.py', 'docs/PUBLIC_RELEASE_NOTES.md'}
     hashes = report.get('reviewed_files', {})
     if not required <= set(hashes): raise ValueError('Incomplete release workflow review')
     for name, digest in hashes.items():
@@ -32,6 +36,10 @@ def reviewed(root, source):
         if path.is_absolute() or '..' in path.parts: raise ValueError('Unsafe review path')
         if hashlib.sha256((root / path).read_bytes()).hexdigest() != digest:
             raise ValueError('Publishing files changed after independent review')
+    checks = report.get('checks', {})
+    for check in ('licensing', 'publication_boundary', 'clean_install', 'upgrade', 'activation',
+                  'provider_configuration', 'cancellation', 'settings_preservation', 'desktop_install'):
+        if checks.get(check) is not True: raise ValueError(f'Unqualified release check: {check}')
     return report
 
 

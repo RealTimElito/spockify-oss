@@ -97,7 +97,7 @@ def main():
         manifest['files'] = ['dist/**', 'media/**', 'themes/**', 'bundled-skills/**', 'node_modules/**',
                              'README.md', 'CHANGELOG.md', 'LICENSE', 'contributes.chat.json']
         (dest / 'package.json').write_text(json.dumps(manifest, indent=2)+'\n')
-        run(str(root / 'scripts/release-tools/node_modules/.bin/vsce'), 'package', '--no-dependencies',
+        run(str(root / 'scripts/release-tools/node_modules/.bin/vsce'), 'package', '--dependencies',
             '--out', str(artifacts / f'{publisher}.spockify-{version}.vsix'), cwd=dest)
     cli = out / 'cli/spockify'
     bundle(source / 'packages/spockify-cli', cli, components)
