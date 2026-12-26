@@ -62,6 +62,25 @@ def bundle(source, target, components):
     components[ref] = component
 
 
+
+def bundled_assets(source, components):
+    """Record embedded assets that are not represented by npm manifests."""
+    katex = source / 'extensions/spockify/media/chat/katex'
+    components['bundled:katex'] = {
+        'type': 'library', 'bom-ref': 'bundled:katex', 'name': 'KaTeX', 'version': '0.16.22',
+        'licenses': [{'license': {'id': 'MIT'}}],
+        'properties': [{'name': 'spockify:notice:path', 'value': 'extension/media/chat/katex/LICENSE'},
+                       {'name': 'spockify:notice:sha256', 'value': hashlib.sha256((katex/'LICENSE').read_bytes()).hexdigest()}]}
+    for notice in sorted((source/'packages/spockify-cli/skills-library/pentest-eval').glob('*/LICENSE')):
+        name = notice.parent.name
+        ref = 'bundled:pentest-skill:' + name
+        components[ref] = {
+            'type': 'data', 'bom-ref': ref, 'name': name,
+            'licenses': [{'license': {'id': 'Apache-2.0'}}],
+            'properties': [{'name': 'spockify:notice:path', 'value': 'spockify/skills-library/pentest-eval/'+name+'/LICENSE'},
+                           {'name': 'spockify:notice:sha256', 'value': hashlib.sha256(notice.read_bytes()).hexdigest()}]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
@@ -103,6 +122,7 @@ def main():
     bundle(source / 'packages/spockify-cli', cli, components)
     with tarfile.open(artifacts / f'spockify-cli-{version}.tar.gz', 'w:gz') as archive:
         archive.add(cli, arcname='spockify')
+    bundled_assets(source, components)
     sbom = {'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
             'components': sorted(components.values(), key=lambda c: c['bom-ref'])}
     (artifacts / 'sbom.cdx.json').write_text(json.dumps(sbom, indent=2)+'\n')

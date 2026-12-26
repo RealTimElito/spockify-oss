@@ -17,7 +17,7 @@ concurrency:
 jobs:
   candidate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +37,13 @@ jobs:
       - run: npm ci --prefix scripts/release-tools --ignore-scripts --no-audit --no-fund
       - name: Build candidate from committed public inputs
         run: python3 scripts/build-public-candidate.py --output "$RUNNER_TEMP/public-candidate"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.18.0'
+      - name: Install Linux desktop build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libxkbfile-dev libsecret-1-dev libkrb5-dev libx11-dev libxrandr-dev libxfixes-dev libxinerama-dev libxcursor-dev libxi-dev libgtk-3-dev libnss3 python3-pil squashfs-tools
+      - name: Build Linux desktop from pinned public inputs
+        run: python3 scripts/build-public-desktop.py --candidate "$RUNNER_TEMP/public-candidate"
       - name: Test release gates
         run: python3 -m unittest discover -s scripts/tests -p 'test_public_release.py'
       - uses: actions/upload-artifact@v4

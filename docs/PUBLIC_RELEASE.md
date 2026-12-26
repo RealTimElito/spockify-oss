@@ -30,7 +30,7 @@ No PAT is required by the intended configuration. If an account-specific limitat
 ## Candidate and publication
 
 1. Update `release-intent.json`, version metadata and release notes in a PR. The candidate workflow runs without publisher credentials and stages committed inputs through `release_inputs.py`.
-2. Build and independently inspect candidates. `build-public-candidate.py` builds extension and CLI candidates, checks archive boundaries, and emits checksums, a runtime dependency SBOM and source manifest. It does not approve publication. Desktop builds are currently a separate missing qualification path.
+2. Build and independently inspect candidates. `build-public-candidate.py` builds extension and CLI candidates, checks archive boundaries, and emits checksums, a runtime dependency SBOM and source manifest. It does not approve publication. The desktop builder stages the same commit, verifies pinned upstream revisions and produces Linux x86_64 installers with the exact Open VSX candidate embedded.
 3. Have a separate review agent inspect the actual diff, dependencies, licenses, workflow and exact packages. Address findings and obtain a recheck. Record it as independent automated technical review, never a GitHub human approval.
 4. Merge only qualified source, then require Harness CI on the exact merge commit. Build final artifacts from that commit. Do not rebuild after approving their digests.
 5. Commit independently qualified artifact records to `scripts/release-artifacts.json`, preserving its existing schema. `docs/releases/independent-review.json` records the source commit, separate implementer/reviewer, no unresolved findings, reviewed publishing file hashes and exact artifact hashes. The implementation agent must not invent this evidence.
@@ -38,7 +38,7 @@ No PAT is required by the intended configuration. If an account-specific limitat
 7. Publish the exact qualified package through the official CLI using OIDC; no version argument or rebuild is passed. GitHub uses its built-in workflow token.
 8. Download and compare the published artifacts. Record each channel separately. Publication is incomplete until registry/download and isolated installation checks pass.
 
-The candidate workflow is implemented for CLI/VSIX preparation; it does not yet produce the desktop installers required by the coordinated publication gate. Until that public build path is reviewed and restored, the complete release is blocked. Do not weaken the gate to label a partial candidate a complete release.
+The candidate workflow builds CLI/VSIX packages with Node 22 and Linux desktop installers with pinned Node 24.18.0. Native acceptance, full license obligations, and independent artifact approval remain mandatory. No successful source build alone qualifies a release.
 
 ## Partial failures
 
@@ -51,6 +51,8 @@ Use a new output directory outside the checkout:
 ```sh
 npm ci --prefix scripts/release-tools --ignore-scripts
 python3 scripts/build-public-candidate.py --output /path/to/new/candidate
+# Use Node 24.18.0 for the next command:
+python3 scripts/build-public-desktop.py --candidate /path/to/new/candidate
 python3 -m unittest discover -s scripts/tests -p test_public_release.py
 ```
 

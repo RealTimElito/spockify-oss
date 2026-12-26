@@ -28,7 +28,10 @@ def reviewed(root, source):
                 'scripts/release_inputs.py', 'scripts/publication_boundary.py',
                 'scripts/publication-allowlist.json', '.github/workflows/harness-ci.yml',
                 '.github/workflows/public-release-candidate.yml', 'scripts/build-public-candidate.py',
-                'scripts/publish-public-github.py', 'docs/PUBLIC_RELEASE_NOTES.md'}
+                'scripts/publish-public-github.py', 'docs/PUBLIC_RELEASE_NOTES.md',
+                'scripts/build-public-desktop.py', 'scripts/desktop-upstreams.json'}
+    required.update(str(p.relative_to(root)) for p in (root/'apps/spockify-ide').rglob('*')
+                    if p.is_file() and ('scripts' in p.parts or p.name == 'product.overlay.json'))
     hashes = report.get('reviewed_files', {})
     if not required <= set(hashes): raise ValueError('Incomplete release workflow review')
     for name, digest in hashes.items():

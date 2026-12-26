@@ -81,9 +81,7 @@
         "packages/spockify-harness/",
         "packages/spockify-harness-host/",
         "packages/spockify-cli/",
-        "scripts/pack-spockify-lab-vsix.sh",
-        "scripts/update-ide-releases-manifest.sh",
-        "services/openwebui/upstream/backend/open_webui/routers/spockify.py"
+        "assets/brand/"
       ],
       "required": [
         "apps/spockify-ide/scripts/build-desktop.sh",
