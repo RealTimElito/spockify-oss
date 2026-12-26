@@ -9,18 +9,11 @@
   "remote_ssh": {
     "url": "https://github.com/jeanp413/open-remote-ssh.git",
     "tag": "v0.2.0",
-    "commit": "4fa1d46f9117d5c2a81cea56e2ff4204201e90a6"
+    "commit": "425a7b5530bf05461c208d259537dc8fb25b8e62",
+    "tag_object": "4fa1d46f9117d5c2a81cea56e2ff4204201e90a6"
   },
   "appimagetool": {
     "url": "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage",
     "sha256": "e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03"
-  },
-  "appimage_runtime": {
-    "url": "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64",
-    "sha256": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46"
-  },
-  "appimage_runtime_notice": {
-    "url": "https://raw.githubusercontent.com/AppImage/type2-runtime/fedfad51acc2860b2916a1eef32ba4a500ff31ef/LICENSE",
-    "sha256": "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1"
   }
 }

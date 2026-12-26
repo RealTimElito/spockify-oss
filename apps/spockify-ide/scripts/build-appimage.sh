@@ -163,6 +163,8 @@ if [[ ! -x "$BINARY" ]]; then
   fi
 fi
 
+cp "${IDE}/LICENSE" "${PACKAGE_DIR}/Spockify-desktop-LICENSE"
+cp -a "${TOOLS_DIR}/runtime-notices" "${PACKAGE_DIR}/runtime-notices"
 cp "${TOOLS_DIR}/AppImage-runtime-LICENSE" "${PACKAGE_DIR}/AppImage-runtime-LICENSE"
 
 INJECT_ARGS=(--package-root "$PACKAGE_DIR")

@@ -1,7 +1,12 @@
 Spockify public repository license scope
 
 The MIT license below applies to original Spockify implementation in
-extensions/spockify and the following packages only:
+extensions/spockify, apps/spockify-ide/scripts, apps/spockify-ide/product,
+extensions/spockify-remote-ssh/scripts, scripts/runtime-kit, scripts/editor-acceptance,
+scripts/build-public-candidate.py, scripts/build-public-desktop.py,
+scripts/build-public-runtime.py, scripts/verify-public-release.py,
+scripts/verify-public-registry.py, scripts/publish-public-github.py,
+and the following packages only:
 spockify-cli, spockify-codebase, spockify-harness, spockify-harness-host,
 spockify-ide-client, spockify-mcp, spockify-shadow-workspace,
 spockify-harness-adapter-external, and spockify-oss-models.

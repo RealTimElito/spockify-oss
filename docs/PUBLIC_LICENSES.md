@@ -3,6 +3,8 @@
 The root LICENSE grants MIT rights only for the listed first-party coding
 components, excluding embedded third-party material. Each listed package ships
 its own complete MIT notice using the established “Spockify contributors” holder.
+The original desktop scripts, injected overlay bootstrap and product configuration
+are also explicitly MIT-scoped; vendor, upstream and generated bundles are excluded.
 The Marketplace publisher name does not establish corporate copyright ownership.
 No trademark license is granted.
 

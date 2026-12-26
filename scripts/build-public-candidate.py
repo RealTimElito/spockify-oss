@@ -86,6 +86,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
+    subprocess.run(['git','diff','--exit-code','HEAD','--','scripts','extensions','packages'],cwd=root,check=True,stdout=subprocess.DEVNULL)
     if args.output.exists(): raise ValueError('Use a new candidate output directory')
     args.output.mkdir(parents=True)
     out = args.output.resolve()

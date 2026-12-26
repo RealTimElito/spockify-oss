@@ -29,7 +29,11 @@ def reviewed(root, source):
                 'scripts/publication-allowlist.json', '.github/workflows/harness-ci.yml',
                 '.github/workflows/public-release-candidate.yml', 'scripts/build-public-candidate.py',
                 'scripts/publish-public-github.py', 'docs/PUBLIC_RELEASE_NOTES.md',
-                'scripts/build-public-desktop.py', 'scripts/desktop-upstreams.json'}
+                'scripts/build-public-desktop.py', 'scripts/desktop-upstreams.json',
+                'scripts/build-public-runtime.py', 'scripts/runtime-source-lock.json',
+                'scripts/runtime-toolchain-lock.json', 'scripts/runtime-kit/provision.py',
+                'scripts/runtime-kit/rebuild.sh', 'scripts/runtime-kit/repack.py', 'scripts/runtime-kit/README.md',
+                'scripts/editor-acceptance/index.cjs'}
     required.update(str(p.relative_to(root)) for p in (root/'apps/spockify-ide').rglob('*')
                     if p.is_file() and ('scripts' in p.parts or p.name == 'product.overlay.json'))
     hashes = report.get('reviewed_files', {})
@@ -65,7 +69,7 @@ def qualify(root, artifact_dir, version, run_id, repo):
         if not runs or runs[0]['conclusion'] != 'success': raise ValueError('Exact-commit Harness CI is not green')
     expected = {f'spockify.spockify-{version}.vsix', f'GiggleByteAB.spockify-{version}.vsix',
                 f'spockify-cli-{version}.tar.gz', f'Spockify-IDE-{version}-x86_64.AppImage',
-                f'Spockify-IDE_{version}_amd64.deb', 'sbom.cdx.json', 'release-manifest.json', 'SHA256SUMS'}
+                f'Spockify-IDE_{version}_amd64.deb', f'spockify-runtime-source-{version}.tar.gz', 'sbom.cdx.json', 'release-manifest.json', 'SHA256SUMS'}
     actual = {p.name for p in artifact_dir.iterdir()}
     reviewed_artifacts = review.get('artifacts', {})
     if set(reviewed_artifacts) != expected: raise ValueError('Independent package review incomplete')

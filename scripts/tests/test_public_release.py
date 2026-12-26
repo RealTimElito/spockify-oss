@@ -1,3 +1,5 @@
+import contextlib
+import io
 import importlib.util
 import json
 from pathlib import Path
@@ -53,3 +55,47 @@ class ReleaseGateTests(unittest.TestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+class GitHubRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('publish', ROOT/'scripts/publish-public-github.py')
+        self.publish = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.publish)
+
+    def run_release(self, directory, responder):
+        with patch.object(sys, 'argv', ['publish', '--version', '1.1.0', '--source', 'a'*40,
+                                      '--artifacts', str(directory)]), patch.object(self.publish, 'gh', side_effect=responder):
+            with contextlib.redirect_stdout(io.StringIO()): self.publish.main()
+
+    def test_partial_release_uploads_only_missing_asset(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory=Path(temporary);(directory/'existing').write_bytes(b'existing');(directory/'missing').write_bytes(b'new')
+            calls=[]
+            def responder(*args):
+                calls.append(args)
+                if 'matching-refs' in args[-1]: return json.dumps([{'ref':'refs/tags/ide-1.1.0'}])
+                if '/commits/' in args[-1]: return json.dumps({'sha':'a'*40})
+                if '--slurp' in args:return json.dumps([[{'tag_name':'ide-1.1.0'}]])
+                if args[:2]==('release','view'):return json.dumps({'assets':[{'name':'existing'}],'isDraft':True})
+                if args[:2]==('release','download'):
+                    name=args[args.index('--pattern')+1];destination=Path(args[args.index('--dir')+1]);(destination/name).write_bytes((directory/name).read_bytes())
+                return ''
+            self.run_release(directory,responder)
+            uploads=[args for args in calls if args[:2]==('release','upload')]
+            self.assertEqual(len(uploads),1);self.assertEqual(Path(uploads[0][3]).name,'missing')
+            self.assertTrue(any(args[:2]==('release','edit') for args in calls))
+            self.assertFalse(any('--clobber' in args for args in calls))
+
+    def test_existing_asset_mismatch_never_replaces_or_publishes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory=Path(temporary);(directory/'existing').write_bytes(b'expected');calls=[]
+            def responder(*args):
+                calls.append(args)
+                if 'matching-refs' in args[-1]:return json.dumps([{'ref':'refs/tags/ide-1.1.0'}])
+                if '/commits/' in args[-1]:return json.dumps({'sha':'a'*40})
+                if '--slurp' in args:return json.dumps([[{'tag_name':'ide-1.1.0'}]])
+                if args[:2]==('release','view'):return json.dumps({'assets':[{'name':'existing'}],'isDraft':True})
+                if args[:2]==('release','download'):
+                    (Path(args[args.index('--dir')+1])/'existing').write_bytes(b'different')
+                return ''
+            with self.assertRaisesRegex(ValueError,'differs'):self.run_release(directory,responder)
+            self.assertFalse(any(args[:2] in [('release','upload'),('release','edit')] for args in calls))

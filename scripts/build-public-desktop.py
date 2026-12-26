@@ -33,11 +33,16 @@ def desktop_inventory(source, artifacts, pins):
     sbom_path = artifacts/'sbom.cdx.json'
     sbom = json.loads(sbom_path.read_text())
     components = {c['bom-ref']: c for c in sbom['components']}
-    for key in ('code_oss', 'remote_ssh', 'appimage_runtime'):
+    for key in ('code_oss', 'remote_ssh'):
         spec = pins[key]
         ref = 'desktop:upstream:'+key
         components[ref] = {'type':'library', 'bom-ref':ref, 'name':key,
             'version':spec.get('commit',spec.get('sha256')),
+            'externalReferences':[{'type':'distribution','url':spec['url']}]}
+    for spec in json.loads((Path(__file__).parent/'runtime-source-lock.json').read_text()):
+        ref='desktop:runtime-source:'+spec['name']
+        components[ref]={'type':'library','bom-ref':ref,'name':spec['name'],
+            'hashes':[{'alg':'SHA-256','content':spec['sha256']}],
             'externalReferences':[{'type':'distribution','url':spec['url']}]}
     for path in sorted(package.rglob('*')):
         if not path.is_file() or path.is_symlink(): continue
@@ -66,6 +71,7 @@ def main():
     p.add_argument('--candidate', type=Path, required=True)
     args = p.parse_args()
     root = Path(__file__).resolve().parents[1]
+    subprocess.run(['git','diff','--exit-code','HEAD','--','scripts','apps','extensions','packages'],cwd=root,check=True,stdout=subprocess.DEVNULL)
     candidate = args.candidate.resolve()
     artifacts = candidate/'artifacts'
     manifest_path = artifacts/'release-manifest.json'
@@ -86,8 +92,13 @@ def main():
     tools=source/'apps/spockify-ide/build/tools';tools.mkdir(parents=True)
     appimage=tools/'appimagetool-x86_64.AppImage';runtime=tools/'runtime-x86_64'
     download(pins['appimagetool'],appimage);appimage.chmod(0o755)
-    download(pins['appimage_runtime'],runtime)
-    download(pins['appimage_runtime_notice'],tools/'AppImage-runtime-LICENSE')
+    runtime_work=candidate/'runtime-build'
+    run('python3',str(root/'scripts/build-public-runtime.py'),'--output',str(runtime_work))
+    shutil.copy2(runtime_work/'runtime-x86_64',runtime)
+    shutil.copy2(runtime_work/'source-kit.tar.gz',artifacts/f"spockify-runtime-source-{manifest['release_version']}.tar.gz")
+    shutil.copytree(runtime_work/'source-kit/notices',tools/'runtime-notices')
+    shutil.copy2(runtime_work/'source-kit/README.md',tools/'AppImage-runtime-LICENSE')
+    manifest['runtime_build']=json.loads((runtime_work/'runtime-manifest.json').read_text())
     env=dict(os.environ, GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='url.https://github.com/.insteadOf',
              GIT_CONFIG_VALUE_0='ssh://git@github.com/', HUSKY='0', npm_config_ignore_scripts='false',
              SPOCKIFY_PUBLIC_VSIX=str(artifacts/f"spockify.spockify-{manifest['release_version']}.vsix"),
@@ -104,6 +115,8 @@ def main():
     desktop_inventory(source, artifacts, pins)
     profiles={'extension-cli':manifest['inputs_sha256'],
               'ide':hashlib.sha256((work/'.release-inputs.json').read_bytes()).hexdigest(),
+              'runtime_sources':hashlib.sha256((root/'scripts/runtime-source-lock.json').read_bytes()).hexdigest(),
+              'runtime_toolchain':hashlib.sha256((root/'scripts/runtime-toolchain-lock.json').read_bytes()).hexdigest(),
               'upstreams':hashlib.sha256((root/'scripts/desktop-upstreams.json').read_bytes()).hexdigest()}
     manifest['input_profiles']=profiles
     manifest['inputs_sha256']=hashlib.sha256(json.dumps(profiles,sort_keys=True).encode()).hexdigest()

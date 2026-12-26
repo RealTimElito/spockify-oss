@@ -38,7 +38,7 @@ No PAT is required by the intended configuration. If an account-specific limitat
 7. Publish the exact qualified package through the official CLI using OIDC; no version argument or rebuild is passed. GitHub uses its built-in workflow token.
 8. Download and compare the published artifacts. Record each channel separately. Publication is incomplete until registry/download and isolated installation checks pass.
 
-The candidate workflow builds CLI/VSIX packages with Node 22 and Linux desktop installers with pinned Node 24.18.0. Native acceptance, full license obligations, and independent artifact approval remain mandatory. No successful source build alone qualifies a release.
+The candidate workflow builds CLI/VSIX packages with Node 22 and Linux desktop installers with pinned Node 24.18.0. The AppImage launcher is built from pinned source with a separately published source/relink kit. Toolchain images/packages are acquired separately and are not redistributed in that kit. Native acceptance, full license obligations, and independent artifact approval remain mandatory. No successful source build alone qualifies a release.
 
 ## Partial failures
 
