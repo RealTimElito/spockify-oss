@@ -4,6 +4,8 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+import struct
+import hashlib
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +14,54 @@ import sys
 sys.path.insert(0, str(ROOT / 'scripts'))
 spec = importlib.util.spec_from_file_location('gate', ROOT / 'scripts/verify-public-release.py')
 gate = importlib.util.module_from_spec(spec); spec.loader.exec_module(gate)
+spec = importlib.util.spec_from_file_location('desktop', ROOT / 'scripts/build-public-desktop.py')
+desktop = importlib.util.module_from_spec(spec); spec.loader.exec_module(desktop)
+
+
+class AsarInventoryTests(unittest.TestCase):
+    def test_restricted_api_cannot_enter_desktop_inventory(self):
+        with self.assertRaisesRegex(ValueError, 'Restricted upstream'):
+            desktop.add_inventory_entry({}, 'modules.asar!/@vscode/copilot-api/package.json',
+                b'{"name":"@vscode/copilot-api","version":"0.4.2"}')
+
+    def fixture(self, path, files, payload=b''):
+        header = json.dumps({'files': files}).encode()
+        padded = (len(header) + 3) // 4 * 4
+        path.write_bytes(struct.pack('<4I', 4, padded + 8, padded + 4, len(header))
+                         + header + b'\0' * (padded - len(header)) + payload)
+
+    def test_packed_manifest_and_unpacked_license_are_inventoried(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'modules.asar'
+            manifest = b'{"name":"fixture-library","version":"2.3.4","license":"LGPL-2.1+"}'
+            notice = b'Preserve this original third-party notice.\n'
+            self.fixture(path, {'fixture': {'files': {
+                'package.json': {'size':len(manifest),'offset':'0'},
+                'LICENSE': {'size':len(notice),'unpacked':True}}}}, manifest)
+            sidecar = Path(str(path)+'.unpacked')/'fixture/LICENSE'
+            sidecar.parent.mkdir(parents=True); sidecar.write_bytes(notice)
+            components = {}
+            for name, data in desktop.asar_inventory(path):
+                desktop.add_inventory_entry(components, 'modules.asar!/'+name, data)
+            package = components['desktop:package:modules.asar!/fixture/package.json']
+            self.assertEqual((package['name'], package['version']), ('fixture-library', '2.3.4'))
+            self.assertEqual(package['licenses'][0]['license']['name'], 'LGPL-2.1+')
+            self.assertEqual(components['desktop:notice:modules.asar!/fixture/LICENSE']['hashes'][0]['content'],
+                             hashlib.sha256(notice).hexdigest())
+
+    def test_truncated_entries_and_unsafe_paths_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'modules.asar'
+            for files in ({'LICENSE': {'size':4,'offset':'0'}},
+                          {'..': {'files': {'LICENSE': {'size':0,'offset':'0'}}}}):
+                self.fixture(path, files)
+                with self.assertRaises(ValueError): list(desktop.asar_inventory(path))
+
+    def test_missing_unpacked_notice_is_not_silently_omitted(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)/'modules.asar'
+            self.fixture(path, {'LICENSE': {'size':3,'unpacked':True}})
+            with self.assertRaises(FileNotFoundError): list(desktop.asar_inventory(path))
 
 
 class ReleaseGateTests(unittest.TestCase):

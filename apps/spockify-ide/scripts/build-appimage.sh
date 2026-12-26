@@ -166,6 +166,11 @@ fi
 cp "${IDE}/LICENSE" "${PACKAGE_DIR}/Spockify-desktop-LICENSE"
 cp -a "${TOOLS_DIR}/runtime-notices" "${PACKAGE_DIR}/runtime-notices"
 cp "${TOOLS_DIR}/AppImage-runtime-LICENSE" "${PACKAGE_DIR}/AppImage-runtime-LICENSE"
+cp "${IDE}/scripts/LGPL-LIBRARY-REPLACEMENT.md" "${PACKAGE_DIR}/LGPL-LIBRARY-REPLACEMENT.md"
+# Preserve the complete, locked LGPL package's preferred sources and build recipe.
+# Its executable bundle is an unpacked ASAR entry so users can replace it directly.
+mkdir -p "${PACKAGE_DIR}/resources/app/node_modules.asar.unpacked/jschardet"
+cp -an "${VENDOR}/node_modules/jschardet/." "${PACKAGE_DIR}/resources/app/node_modules.asar.unpacked/jschardet/"
 
 INJECT_ARGS=(--package-root "$PACKAGE_DIR")
 if [[ "$WITH_SPOCKIFY_AI" -eq 1 ]]; then

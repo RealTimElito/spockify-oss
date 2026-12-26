@@ -7,5 +7,5 @@
     "open-vsx"
   ],
   "status": "candidate",
-  "desktop_qualification": "requires-exact-postmerge-artifact-review"
+  "desktop_qualification": "requires-asar-licensing-and-source-review"
 }
