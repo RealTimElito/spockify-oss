@@ -1,4 +1,77 @@
 {
   "version": 1,
-  "artifacts": []
+  "artifacts": [
+    {
+      "name": "GiggleByteAB.spockify-1.1.0.vsix",
+      "sha256": "a1942d1a445ff17e9c21e12fcadc1de21d8a46e960e92fd9ca1ae614627e02db",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "SHA256SUMS",
+      "sha256": "e7d5d637509821683641947678f70f76c26f8af6ddc534791b85daca2f3c1793",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "Spockify-IDE-1.1.0-x86_64.AppImage",
+      "sha256": "ebe6ebe41136c6d5becb903e7ec226ff46dea8267283cbca65f739f5462cd9ff",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "Spockify-IDE_1.1.0_amd64.deb",
+      "sha256": "2a53a7066a5a7cc04ebcdae38a5fdb6debe384b911bcfa092398e81418ae8ef9",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "release-manifest.json",
+      "sha256": "3e85c0b597d9dbcf6edae4494ae87a17e8ae597179b115d6ff3c000332ae1107",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "sbom.cdx.json",
+      "sha256": "941388927505951e29cf443288084a720e8aea2166ea8ca10fab8d97f662de13",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "spockify-cli-1.1.0.tar.gz",
+      "sha256": "8cf937b5c08319602405cd37738afd270c53747b142f4c1e09dcd4de17ab4ed0",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "spockify-runtime-source-1.1.0.tar.gz",
+      "sha256": "c864d8e70bdbd321e1dea07a01636d3006d757baeaa3bf618ce564aa521f030e",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    },
+    {
+      "name": "spockify.spockify-1.1.0.vsix",
+      "sha256": "c1d37c097200fe02a811861c2b251e1cd32c827caaec5d4228ef6924e8f7acd2",
+      "source_commit": "21e8c742cf0c90f16a7bba07e0e475479e0548c1",
+      "inputs_sha256": "094d9f3070195c93b0831128d725da496c46788aa8cf2253d36e0520f78f1727",
+      "builder": "GitHub Actions RealTimElito/spockify-oss public-release-candidate.yml run 51951004653 attempt 1 (post-merge main)",
+      "review_ref": "docs/releases/independent-review.json"
+    }
+  ]
 }
