@@ -82,13 +82,46 @@ exports.run = async () => {
     const recovered = await provider().provideInlineCompletionItems(slowDocument,
       slowDocument.positionAt(slowDocument.getText().length), context, new vscode.CancellationTokenSource().token);
     assert.equal(recovered.items[0].insertText, '42;');
+
+    // Exercise the packaged provider through the stable API and editor accept command.
+    // Credentials stay in the fixture transport; the user's secret store is untouched.
+    const subscriptions = [];
+    const editorProvider = provider();
+    subscriptions.push(vscode.languages.registerInlineCompletionItemProvider({ pattern: '**/release-acceptance.ts' }, {
+      provideInlineCompletionItems: editorProvider.provideInlineCompletionItems.bind(editorProvider)
+    }));
+    let editorCommandAccepted = false;
+    let reopenedWorkspaceFile = false;
+    try {
+      const workspace = vscode.workspace.workspaceFolders?.[0]?.uri;
+      assert.ok(workspace, 'Isolated acceptance workspace supplied');
+      const file = vscode.Uri.joinPath(workspace, 'release-acceptance.ts');
+      if (process.env.SPOCKIFY_REOPEN_CHECK === '1') {
+        assert.equal(Buffer.from(await vscode.workspace.fs.readFile(file)).toString(), 'const accepted = 42;');
+        reopenedWorkspaceFile = true;
+      }
+      await vscode.workspace.fs.writeFile(file, Buffer.from('const accepted = '));
+      const editorDocument = await vscode.workspace.openTextDocument(file);
+      const editor = await vscode.window.showTextDocument(editorDocument);
+      const end = editorDocument.positionAt(editorDocument.getText().length);
+      editor.selection = new vscode.Selection(end, end);
+      await vscode.commands.executeCommand('editor.action.inlineSuggest.trigger');
+      await new Promise(resolve => setTimeout(resolve, 750));
+      await vscode.commands.executeCommand('editor.action.inlineSuggest.commit');
+      assert.equal(editorDocument.getText(), 'const accepted = 42;');
+      assert.equal(await editorDocument.save(), true);
+      editorCommandAccepted = true;
+    } finally {
+      for (const subscription of subscriptions) subscription.dispose();
+    }
     fs.writeFileSync(process.env.SPOCKIFY_ACCEPTANCE_RESULT, JSON.stringify({
       editor: vscode.version, extension: extension.id, version: extension.packageJSON.version,
       activation: true, coreCommandsRegistered: true, providerConfiguration: true,
       packagedInlineCompletion: true, workspaceEdit: true, cancellation: true,
       httpCancellationObserved: true, errorRecovery: true, requestCount: requests.length,
       upgradeSettingsPreserved: process.env.SPOCKIFY_UPGRADE_CHECK === '1',
-      limits: 'Loopback fixture verifies packaged client behavior; it does not measure real model quality or GPU inference.'
+      editorCommandAccepted, reopenedWorkspaceFile,
+      limits: 'Loopback fixture verifies packaged client and editor accept-command behavior; it does not measure physical keypresses, real model quality or GPU inference.'
     }, null, 2));
   } finally {
     await configuration.update('baseUrl', originalBase, vscode.ConfigurationTarget.Global);
