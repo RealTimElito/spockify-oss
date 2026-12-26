@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Download a registry artifact and verify its payload against the reviewed VSIX."""
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -9,6 +10,23 @@ import re
 import urllib.error
 import urllib.request
 import zipfile
+
+MAX_DOWNLOAD = 256 * 1024 * 1024
+
+
+def read_package(response):
+    data = response.read(MAX_DOWNLOAD + 1)
+    if len(data) > MAX_DOWNLOAD: raise ValueError('Registry response exceeds size limit')
+    encoding = response.headers.get('Content-Encoding', 'identity').strip().lower()
+    if encoding == 'gzip':
+        # urllib does not decode HTTP gzip. Bound the decoded body as well as
+        # the wire response; registry signatures are checked after decoding.
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as compressed:
+            data = compressed.read(MAX_DOWNLOAD + 1)
+    elif encoding != 'identity':
+        raise ValueError('Unsupported registry content encoding: ' + encoding)
+    if len(data) > MAX_DOWNLOAD: raise ValueError('Registry package exceeds size limit')
+    return data
 
 
 def contents(data):
@@ -45,8 +63,7 @@ def main():
         url = f'https://marketplace.visualstudio.com/_apis/public/gallery/publishers/GiggleByteAB/vsextensions/spockify/{args.version}/vspackage'
     try:
         with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read(268435457)
-        if len(data) > 268435456: raise ValueError('Registry package exceeds size limit')
+            data = read_package(response)
     except urllib.error.HTTPError as error:
         if error.code == 404 and args.probe:
             print('published=false'); return

@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import struct
 import hashlib
+import gzip
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +19,31 @@ spec = importlib.util.spec_from_file_location('desktop', ROOT / 'scripts/build-p
 desktop = importlib.util.module_from_spec(spec); spec.loader.exec_module(desktop)
 spec = importlib.util.spec_from_file_location('replacement', ROOT / 'apps/spockify-ide/scripts/replace-jschardet.py')
 replacement = importlib.util.module_from_spec(spec); spec.loader.exec_module(replacement)
+spec = importlib.util.spec_from_file_location('registry', ROOT / 'scripts/verify-public-registry.py')
+registry = importlib.util.module_from_spec(spec); spec.loader.exec_module(registry)
+
+
+class RegistryResponseTests(unittest.TestCase):
+    def response(self, data, encoding):
+        response = io.BytesIO(data)
+        response.headers = {'Content-Encoding': encoding}
+        return response
+
+    def test_identity_and_http_gzip_return_identical_package_bytes(self):
+        data = b'PK\x03\x04registry VSIX bytes'
+        self.assertEqual(registry.read_package(self.response(data, 'identity')), data)
+        self.assertEqual(registry.read_package(self.response(gzip.compress(data), 'gzip')), data)
+
+    def test_wire_and_decoded_size_limits_are_enforced(self):
+        with patch.object(registry, 'MAX_DOWNLOAD', 64):
+            with self.assertRaises(ValueError):
+                registry.read_package(self.response(b'x'*65, 'identity'))
+            with self.assertRaises(ValueError):
+                registry.read_package(self.response(gzip.compress(b'x'*1000), 'gzip'))
+
+    def test_corrupt_and_unsupported_encodings_are_rejected(self):
+        with self.assertRaises(OSError): registry.read_package(self.response(b'not gzip', 'gzip'))
+        with self.assertRaises(ValueError): registry.read_package(self.response(b'body', 'br'))
 
 
 class AsarInventoryTests(unittest.TestCase):
