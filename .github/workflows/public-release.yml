@@ -28,7 +28,7 @@ jobs:
   qualify:
     if: github.ref == 'refs/heads/main' && github.repository == 'RealTimElito/spockify-oss'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 70
     outputs:
       source: ${{ steps.gate.outputs.source }}
       version: ${{ steps.inputs.outputs.version }}
@@ -102,8 +102,36 @@ jobs:
           name: qualified-public-release
           path: approved/*
           if-no-files-found: error
-  github:
+  attest:
     needs: qualify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: public-release
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualified-public-release
+          path: qualified
+      - name: Recheck qualified bytes
+        working-directory: qualified
+        run: sha256sum --strict -c SHA256SUMS
+      - name: Sign release qualification statement
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: qualified/*
+          predicate-type: https://github.com/RealTimElito/spockify-oss/attestations/release-qualification/v1
+          predicate: >-
+            {"sourceCommit":"${{ needs.qualify.outputs.source }}",
+             "reviewCommit":"${{ github.sha }}",
+             "releaseVersion":"${{ needs.qualify.outputs.version }}",
+             "statement":"Exact artifacts passed the committed independent automated review and release qualification gate. This is a publication qualification statement, not build provenance."}
+  github:
+    needs: [qualify, attest]
     if: inputs.channel == 'github' || inputs.channel == 'all' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -134,7 +162,7 @@ jobs:
           RESULT: ${{ job.status }}
         run: echo "GitHub publication/download result $RESULT; preserve assets on failure." >> "$GITHUB_STEP_SUMMARY"
   registries:
-    needs: qualify
+    needs: [qualify, attest]
     if: inputs.channel != 'github'
     strategy:
       fail-fast: false

@@ -42,6 +42,8 @@ def main():
     existing = {a['name']: a for a in current['assets']}
     files = sorted(args.artifacts.iterdir())
     if any(not p.is_file() or p.is_symlink() for p in files): raise ValueError('Invalid artifact')
+    if set(existing) - {p.name for p in files}:
+        raise ValueError('Existing release contains unexpected assets; preserve and investigate')
     with tempfile.TemporaryDirectory() as temporary:
         download = Path(temporary)
         for path in files:

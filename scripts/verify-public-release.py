@@ -6,11 +6,26 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import time
 from release_inputs import stage_artifacts
 
 
 def api(path):
     return json.loads(subprocess.check_output(['gh', 'api', path], text=True))
+
+
+def require_ci(repo, sha, timeout=1800, interval=15):
+    deadline = time.monotonic() + timeout
+    while True:
+        runs = api(f'repos/{repo}/actions/workflows/harness-ci.yml/runs?head_sha={sha}&event=push&per_page=100')['workflow_runs']
+        if runs and runs[0]['status'] == 'completed':
+            if runs[0]['conclusion'] != 'success':
+                raise ValueError(f'Exact-commit Harness CI failed: {sha}')
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError(f'Timed out waiting for exact-commit Harness CI: {sha}')
+        time.sleep(min(interval, remaining))
 
 
 def reviewed(root, source):
@@ -65,8 +80,7 @@ def qualify(root, artifact_dir, version, run_id, repo):
     subprocess.run(['git', 'merge-base', '--is-ancestor', source, head], cwd=root, check=True)
     review = reviewed(root, source)
     for sha in {source, head}:
-        runs = api(f'repos/{repo}/actions/workflows/harness-ci.yml/runs?head_sha={sha}&event=push&per_page=100')['workflow_runs']
-        if not runs or runs[0]['conclusion'] != 'success': raise ValueError('Exact-commit Harness CI is not green')
+        require_ci(repo, sha)
     expected = {f'spockify.spockify-{version}.vsix', f'GiggleByteAB.spockify-{version}.vsix',
                 f'spockify-cli-{version}.tar.gz', f'Spockify-IDE-{version}-x86_64.AppImage',
                 f'Spockify-IDE_{version}_amd64.deb', f'spockify-runtime-source-{version}.tar.gz', 'sbom.cdx.json', 'release-manifest.json', 'SHA256SUMS'}

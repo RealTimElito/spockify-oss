@@ -15,6 +15,24 @@ gate = importlib.util.module_from_spec(spec); spec.loader.exec_module(gate)
 
 
 class ReleaseGateTests(unittest.TestCase):
+    def test_ci_waits_for_exact_commit_success(self):
+        responses = [{'workflow_runs': []}, {'workflow_runs': [{'status': 'in_progress', 'conclusion': None}]},
+                     {'workflow_runs': [{'status': 'completed', 'conclusion': 'success'}]}]
+        with patch.object(gate, 'api', side_effect=responses) as api, patch.object(gate.time, 'sleep') as sleep:
+            gate.require_ci('owner/repo', 'a'*40)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertTrue(all('head_sha='+'a'*40 in call.args[0] for call in api.call_args_list))
+
+    def test_ci_failure_is_immediate(self):
+        with patch.object(gate, 'api', return_value={'workflow_runs': [{'status': 'completed', 'conclusion': 'failure'}]}), patch.object(gate.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(ValueError, 'CI failed'): gate.require_ci('owner/repo', 'sha')
+            sleep.assert_not_called()
+
+    def test_ci_missing_run_times_out(self):
+        with patch.object(gate, 'api', return_value={'workflow_runs': []}), patch.object(gate.time, 'monotonic', side_effect=[0, 1801]), patch.object(gate.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(ValueError, 'Timed out'): gate.require_ci('owner/repo', 'sha')
+            sleep.assert_not_called()
+
     def test_self_review_and_unresolved_findings_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -84,6 +102,19 @@ class GitHubRecoveryTests(unittest.TestCase):
             self.assertEqual(len(uploads),1);self.assertEqual(Path(uploads[0][3]).name,'missing')
             self.assertTrue(any(args[:2]==('release','edit') for args in calls))
             self.assertFalse(any('--clobber' in args for args in calls))
+
+    def test_unexpected_release_asset_is_preserved_and_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary); (directory/'expected').write_bytes(b'expected'); calls = []
+            def responder(*args):
+                calls.append(args)
+                if 'matching-refs' in args[-1]: return json.dumps([{'ref':'refs/tags/ide-1.1.0'}])
+                if '/commits/' in args[-1]: return json.dumps({'sha':'a'*40})
+                if '--slurp' in args: return json.dumps([[{'tag_name':'ide-1.1.0'}]])
+                if args[:2] == ('release','view'): return json.dumps({'assets':[{'name':'unexpected'}],'isDraft':True})
+                return ''
+            with self.assertRaisesRegex(ValueError, 'unexpected assets'): self.run_release(directory, responder)
+            self.assertFalse(any(args[:2] in [('release','upload'), ('release','delete-asset'), ('release','edit')] for args in calls))
 
     def test_existing_asset_mismatch_never_replaces_or_publishes(self):
         with tempfile.TemporaryDirectory() as temporary:
