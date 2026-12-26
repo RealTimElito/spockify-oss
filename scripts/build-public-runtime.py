@@ -27,7 +27,7 @@ def main():
     shutil.copy2(ROOT/'scripts/runtime-toolchain-lock.json',kit/'toolchain-lock.json')
     sources=kit/'sources';sources.mkdir()
     source_specs=json.loads((kit/'source-lock.json').read_text())
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda spec:provision.fetch(spec,sources),source_specs))
     notices=kit/'notices';notices.mkdir()
     for path in sources.iterdir():

@@ -7,5 +7,5 @@
     "open-vsx"
   ],
   "status": "candidate",
-  "desktop_qualification": "pending-build-license-and-native-acceptance"
+  "desktop_qualification": "requires-exact-postmerge-artifact-review"
 }
