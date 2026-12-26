@@ -7,5 +7,11 @@
     "open-vsx"
   ],
   "status": "candidate",
-  "desktop_qualification": "requires-asar-licensing-and-source-review"
+  "desktop_qualification": "requires-rebuilt-artifact-review",
+  "candidate_revision": 2,
+  "candidate_changes": [
+    "Complete ASAR licensing inventory and replaceable LGPL sources",
+    "Exclude upstream Copilot host and its packaging hook",
+    "Preserve the original task across repeated context compaction"
+  ]
 }
