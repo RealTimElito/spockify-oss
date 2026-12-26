@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import urllib.request
 from release_inputs import stage_source, verify_source
@@ -28,6 +29,75 @@ def clone(spec, destination):
     if actual != spec['commit']: raise ValueError('Upstream tag moved; review a new pin')
 
 
+def inventory_name(name):
+    return name == 'package.json' or name.lower().startswith(
+        ('license', 'notice', 'thirdpartynotice', 'copying', 'copyright', 'lgpl'))
+
+
+def asar_inventory(path):
+    """Read package metadata and notices, including ASAR's unpacked sidecars."""
+    with path.open('rb') as archive:
+        prefix = archive.read(16)
+        if len(prefix) != 16: raise ValueError('Truncated ASAR header')
+        size_size, header_size, payload_size, json_size = struct.unpack('<4I', prefix)
+        if (size_size != 4 or header_size != payload_size + 4
+                or not 0 < json_size <= payload_size - 4
+                or header_size > 64 * 1024 * 1024):
+            raise ValueError('Invalid ASAR header')
+        header = json.loads(archive.read(json_size))
+        data_start = 8 + header_size
+        archive_size = path.stat().st_size
+        if data_start > archive_size: raise ValueError('Truncated ASAR data')
+
+        def walk(files, parent=''):
+            for name, entry in sorted(files.items()):
+                if name in ('', '.', '..') or '/' in name or '\\' in name:
+                    raise ValueError('Unsafe ASAR entry')
+                relative = parent + name
+                if 'files' in entry:
+                    yield from walk(entry['files'], relative + '/')
+                elif inventory_name(name):
+                    if 'link' in entry: raise ValueError('Linked ASAR inventory entry')
+                    size = entry['size']
+                    if not isinstance(size, int) or not 0 <= size <= 16 * 1024 * 1024:
+                        raise ValueError('Oversized ASAR inventory entry')
+                    if entry.get('unpacked'):
+                        sidecar = Path(str(path) + '.unpacked')
+                        target = sidecar / relative
+                        if target.is_symlink() or not target.resolve().is_relative_to(sidecar.resolve()):
+                            raise ValueError('Unsafe ASAR sidecar')
+                        if target.stat().st_size != size: raise ValueError('ASAR sidecar size mismatch')
+                        data = target.read_bytes()
+                    else:
+                        offset = int(entry['offset'])
+                        if offset < 0 or data_start + offset + size > archive_size:
+                            raise ValueError('Truncated ASAR entry')
+                        archive.seek(data_start + offset)
+                        data = archive.read(size)
+                        if len(data) != size: raise ValueError('Truncated ASAR entry')
+                    yield relative, data
+        yield from walk(header['files'])
+
+
+def add_inventory_entry(components, relative, data):
+    if relative.rsplit('/', 1)[-1] == 'package.json':
+        manifest = json.loads(data)
+        if not manifest.get('name'): return
+        if manifest['name'] == '@vscode/copilot-api':
+            raise ValueError('Restricted upstream API library in public desktop')
+        ref = 'desktop:package:' + relative
+        component = {'type':'library','bom-ref':ref,'name':manifest['name'],
+            'version':str(manifest.get('version','unknown')),
+            'properties':[{'name':'spockify:distribution:path','value':relative}]}
+        if isinstance(manifest.get('license'), str):
+            component['licenses'] = [{'license':{'name':manifest['license']}}]
+        components[ref] = component
+    else:
+        ref = 'desktop:notice:' + relative
+        components[ref] = {'type':'file','bom-ref':ref,'name':relative,
+            'hashes':[{'alg':'SHA-256','content':hashlib.sha256(data).hexdigest()}]}
+
+
 def desktop_inventory(source, artifacts, pins):
     package = source/'apps/spockify-ide/vendor/VSCode-linux-x64'
     sbom_path = artifacts/'sbom.cdx.json'
@@ -47,21 +117,11 @@ def desktop_inventory(source, artifacts, pins):
     for path in sorted(package.rglob('*')):
         if not path.is_file() or path.is_symlink(): continue
         relative = path.relative_to(package).as_posix()
-        if path.name == 'package.json':
-            try: manifest = json.loads(path.read_text())
-            except (ValueError, UnicodeError): continue
-            if not manifest.get('name'): continue
-            ref = 'desktop:package:'+relative
-            component = {'type':'library','bom-ref':ref,'name':manifest['name'],
-                'version':str(manifest.get('version','unknown')),
-                'properties':[{'name':'spockify:distribution:path','value':relative}]}
-            if isinstance(manifest.get('license'),str):
-                component['licenses']=[{'license':{'name':manifest['license']}}]
-            components[ref]=component
-        elif path.name.lower().startswith(('license','notice','thirdpartynotice','copying','copyright')):
-            ref='desktop:notice:'+relative
-            components[ref]={'type':'file','bom-ref':ref,'name':relative,
-                'hashes':[{'alg':'SHA-256','content':hashlib.sha256(path.read_bytes()).hexdigest()}]}
+        if path.suffix == '.asar':
+            for member, data in asar_inventory(path):
+                add_inventory_entry(components, relative + '!/' + member, data)
+        elif inventory_name(path.name):
+            add_inventory_entry(components, relative, path.read_bytes())
     sbom['components']=sorted(components.values(),key=lambda c:c['bom-ref'])
     sbom_path.write_text(json.dumps(sbom,indent=2)+'\n')
 
@@ -87,6 +147,7 @@ def main():
     source=work/'source'
     vendor=source/'apps/spockify-ide/vendor/code-oss';vendor.parent.mkdir(parents=True)
     clone(pins['code_oss'],vendor)
+    run('python3', str(source/'apps/spockify-ide/scripts/prepare-public-upstream.py'), str(vendor))
     remote=source/'extensions/spockify-remote-ssh/upstream'
     clone(pins['remote_ssh'],remote)
     tools=source/'apps/spockify-ide/build/tools';tools.mkdir(parents=True)

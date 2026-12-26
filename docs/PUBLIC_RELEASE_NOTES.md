@@ -20,6 +20,8 @@ The portable extension uses the existing flat codebase index fallback without na
 
 Remote SSH requires an operator-configured matching Code OSS server URL. This release does not provide a public remote-server bundle and refuses an incompatible automatic download.
 
+The upstream Copilot agent host is excluded because its API library does not establish redistribution rights for this application. Spockify's own coding extension and harness remain available. The separately licensed jschardet library includes complete preferred sources and a tested replacement route in `LGPL-LIBRARY-REPLACEMENT.md` within the desktop package.
+
 Linux downloads include the AppImage, Debian package, both registry-specific VSIX files, CLI archive, checksums, CycloneDX SBOM and AppImage runtime source/relink kit. Install the Debian package with `sudo apt install ./Spockify-IDE_1.1.0_amd64.deb`; remove it with `sudo apt remove spockify-ide`. Keep your user profile to preserve settings. The AppImage retains Electron sandboxing and requires a host that supports it; it does not silently disable operating-system protections.
 
 ## Known limitations
