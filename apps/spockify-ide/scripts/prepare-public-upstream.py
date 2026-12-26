@@ -38,6 +38,16 @@ def prepare(root):
         output.write('\n# Restricted library: not part of the public distribution.\n@vscode/copilot-api/**\n')
     # Keep the LGPL library and its preferred sources replaceable as real files.
     gulp = root/'build/gulpfile.vscode.ts'
+    # The upstream post-package hook requires the excluded platform package.
+    # Remove that integration rather than recreating the restricted host payload.
+    replace_once(gulp, ', prepareBuiltInCopilotRipgrepShim }', ' }')
+    text = gulp.read_text()
+    start = text.index('function prepareCopilotRipgrepShimTask(')
+    end = text.index('\nconst buildRoot =', start)
+    replace_once(gulp, text[start:end], '')
+    replace_once(gulp,
+        '\t\t\tprepareCopilotRipgrepShimTask(platform, arch, destinationFolderName)\n',
+        '\t\t\t// Spockify excludes the upstream Copilot host and its packaging shim.\n')
     replace_once(gulp,
         "\t\t\t.pipe(createAsar(path.join(process.cwd(), 'node_modules'), [",
         "\t\t\t.pipe(filter(['**', '!**/@vscode/copilot-api/**', '!**/@github/copilot*/**']))\n"
