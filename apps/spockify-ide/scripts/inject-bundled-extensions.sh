@@ -162,6 +162,8 @@ if (merged.updateUrl) {
   process.exit(1);
 }
 EOF
+  # This is public application metadata, not a per-user configuration secret.
+  chmod 644 "$tmp"
   mv "$tmp" "$PRODUCT_JSON"
   echo "Applied product overlay → ${PRODUCT_JSON}"
 }

@@ -132,6 +132,8 @@ if [[ "$DRY" -eq 1 ]]; then
   exit 0
 fi
 
+# Public application metadata must remain readable after mktemp's private mode.
+chmod 644 "$TMP"
 mv "$TMP" "$PRODUCT_JSON"
 echo "Wrote ${PRODUCT_JSON}"
 echo "Document in apps/spockify-ide/PATCHES.md if this is a new change."
