@@ -31,8 +31,13 @@ function appendBuffer(terminal: vscode.Terminal, chunk: string): void {
 }
 
 function terminalSelection(terminal: vscode.Terminal): string | undefined {
-  const sel = terminal.selection?.trim();
-  return sel || undefined;
+  // Stable editors expose a throwing getter when the proposal is unavailable.
+  try {
+    const sel = terminal.selection?.trim();
+    return sel || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function maxLines(): number {
@@ -88,12 +93,18 @@ export function registerTerminalContextBuffer(
     buffers.set(t, buffers.get(t) ?? '');
   }
 
-  const writeEvent = vscode.window.onDidWriteTerminalData;
-  if (typeof writeEvent === 'function') {
-    context.subscriptions.push(
-      writeEvent((e) => {
-        appendBuffer(e.terminal, e.data);
-      }),
-    );
+  // Access and subscription can both reject an unavailable proposal. Terminal
+  // capture is optional; its absence must not prevent later feature registration.
+  try {
+    const writeEvent = vscode.window.onDidWriteTerminalData;
+    if (typeof writeEvent === 'function') {
+      context.subscriptions.push(
+        writeEvent((e) => {
+          appendBuffer(e.terminal, e.data);
+        }),
+      );
+    }
+  } catch {
+    // Stable editors still support terminal lifecycle tracking above.
   }
 }
