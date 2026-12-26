@@ -16,9 +16,44 @@ spec = importlib.util.spec_from_file_location('gate', ROOT / 'scripts/verify-pub
 gate = importlib.util.module_from_spec(spec); spec.loader.exec_module(gate)
 spec = importlib.util.spec_from_file_location('desktop', ROOT / 'scripts/build-public-desktop.py')
 desktop = importlib.util.module_from_spec(spec); spec.loader.exec_module(desktop)
+spec = importlib.util.spec_from_file_location('replacement', ROOT / 'apps/spockify-ide/scripts/replace-jschardet.py')
+replacement = importlib.util.module_from_spec(spec); spec.loader.exec_module(replacement)
 
 
 class AsarInventoryTests(unittest.TestCase):
+    def test_library_replacement_updates_size_and_integrity_preserving_original_and_payload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = root/'original'
+            archive = app/'resources/app/node_modules.asar'
+            sidecar = Path(str(archive)+'.unpacked')/'jschardet/dist/jschardet.min.js'
+            sidecar.parent.mkdir(parents=True)
+            sidecar.write_bytes(b'old')
+            files = {'jschardet': {'files': {'dist': {'files': {'jschardet.min.js': {
+                'size':3, 'unpacked':True, 'integrity': {'algorithm':'SHA256', 'blockSize':4,
+                'hash':hashlib.sha256(b'old').hexdigest(), 'blocks':[hashlib.sha256(b'old').hexdigest()]}}}}}},
+                'LICENSE': {'size':6, 'offset':'0'}}
+            self.fixture(archive, files, b'notice')
+            original = archive.read_bytes()
+            bundle = root/'modified.js'; bundle.write_bytes(b'larger modified library')
+            output = root/'modified'
+            replacement.replace(app, bundle, output)
+            changed = (output/'resources/app/node_modules.asar').read_bytes()
+            _, header_size, _, json_size = struct.unpack('<4I', changed[:16])
+            header = json.loads(changed[16:16+json_size])
+            entry = header['files']['jschardet']['files']['dist']['files']['jschardet.min.js']
+            self.assertEqual(entry['size'], bundle.stat().st_size)
+            self.assertEqual(entry['integrity']['hash'], hashlib.sha256(bundle.read_bytes()).hexdigest())
+            self.assertEqual(entry['integrity']['blocks'], [hashlib.sha256(bundle.read_bytes()[i:i+4]).hexdigest()
+                for i in range(0,bundle.stat().st_size,4)])
+            self.assertEqual(header['files']['LICENSE'], files['LICENSE'])
+            self.assertEqual(changed[8+header_size:], b'notice')
+            self.assertEqual((output/sidecar.relative_to(app)).read_bytes(), bundle.read_bytes())
+            self.assertEqual(archive.read_bytes(), original)
+            self.assertEqual(sidecar.read_bytes(), b'old')
+            with self.assertRaises(ValueError): replacement.replace(app, bundle, output)
+            with self.assertRaises(ValueError): replacement.replace(app, bundle, app/'nested')
+
     def test_restricted_api_cannot_enter_desktop_inventory(self):
         with self.assertRaisesRegex(ValueError, 'Restricted upstream'):
             desktop.add_inventory_entry({}, 'modules.asar!/@vscode/copilot-api/package.json',

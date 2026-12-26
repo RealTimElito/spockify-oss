@@ -13,6 +13,7 @@
     "Complete ASAR licensing inventory and replaceable LGPL sources",
     "Exclude upstream Copilot host and its packaging hook",
     "Preserve the original task across repeated context compaction",
-    "Keep public desktop metadata readable and reject inaccessible AppImage payloads"
+    "Keep public desktop metadata readable and reject inaccessible AppImage payloads",
+    "Update ASAR library size and integrity when replacing the LGPL encoding detector"
   ]
 }
