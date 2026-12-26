@@ -109,6 +109,17 @@ try {
     merged.spockifyIdeVersion = String(extPkg.version);
   }
 } catch (_) { /* optional */ }
+// A public distribution can update bundled extensions without changing Code OSS.
+// Its scanner keys cached manifests by product date, upstream version and commit.
+// Use the pinned public source date so the first upgraded launch rescans bundles.
+if (process.env.SPOCKIFY_PUBLIC_VSIX) {
+  const date = process.env.SPOCKIFY_PUBLIC_BUILD_DATE;
+  if (!date || !Number.isFinite(Date.parse(date))) {
+    throw new Error('Public packaging requires a valid source commit build date');
+  }
+  merged.spockifyUpstreamBuildDate ??= merged.date;
+  merged.date = new Date(date).toISOString();
+}
 // Inject patches compiled workbench/sessions/main JS, so upstream product
 // Refresh checksums after all package patches so integrity checks remain active.
 // Preserve integrity metadata and refresh it after applying the patches.

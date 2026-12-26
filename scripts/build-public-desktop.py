@@ -138,6 +138,7 @@ def main():
     manifest = json.loads(manifest_path.read_text())
     head = subprocess.check_output(['git','rev-parse','HEAD'],cwd=root,text=True).strip()
     if manifest['source_commit'] != head: raise ValueError('Candidate source differs from desktop source')
+    build_date = subprocess.check_output(['git','show','-s','--format=%cI',head],cwd=root,text=True).strip()
     pins = json.loads((root/'scripts/desktop-upstreams.json').read_text())
     if subprocess.check_output(['node','--version'],text=True).strip() != 'v'+pins['code_oss']['node']:
         raise ValueError('Desktop build requires Node '+pins['code_oss']['node'])
@@ -163,6 +164,7 @@ def main():
     env=dict(os.environ, GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='url.https://github.com/.insteadOf',
              GIT_CONFIG_VALUE_0='ssh://git@github.com/', HUSKY='0', npm_config_ignore_scripts='false',
              SPOCKIFY_PUBLIC_VSIX=str(artifacts/f"spockify.spockify-{manifest['release_version']}.vsix"),
+             SPOCKIFY_PUBLIC_BUILD_DATE=build_date,
              SPOCKIFY_APPIMAGETOOL_SHA256=pins['appimagetool']['sha256'],
              SPOCKIFY_APPIMAGE_RUNTIME=str(runtime))
     run('npm','ci','--no-audit','--no-fund',cwd=vendor,env=env)

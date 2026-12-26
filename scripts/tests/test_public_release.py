@@ -7,6 +7,8 @@ import tempfile
 import struct
 import hashlib
 import gzip
+import os
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -44,6 +46,32 @@ class RegistryResponseTests(unittest.TestCase):
     def test_corrupt_and_unsupported_encodings_are_rejected(self):
         with self.assertRaises(OSError): registry.read_package(self.response(b'not gzip', 'gzip'))
         with self.assertRaises(ValueError): registry.read_package(self.response(b'body', 'br'))
+
+
+class DesktopProductDateTests(unittest.TestCase):
+    def test_public_injection_requires_source_date_and_preserves_upstream_identity(self):
+        script = (ROOT/'apps/spockify-ide/scripts/inject-bundled-extensions.sh').read_text()
+        program = script.split("node --input-type=module <<'EOF'\n", 1)[1].split('\nEOF', 1)[0]
+        with tempfile.TemporaryDirectory() as temporary:
+            base, output = Path(temporary)/'product.json', Path(temporary)/'output.json'
+            base.write_text(json.dumps({'date':'2026-07-17T15:35:09Z', 'commit':'upstream-commit', 'version':'1.129.1'}))
+            env = dict(os.environ, SPOCKIFY_INJECT_PRODUCT_JSON=str(base),
+                SPOCKIFY_INJECT_OVERLAY=str(ROOT/'apps/spockify-ide/product/product.overlay.json'),
+                SPOCKIFY_INJECT_EXT_PKG=str(ROOT/'extensions/spockify/package.json'),
+                SPOCKIFY_INJECT_TMP=str(output), SPOCKIFY_PUBLIC_VSIX='qualified.vsix')
+            for date in ('', 'invalid'):
+                failed = subprocess.run(['node','--input-type=module'],input=program,text=True,
+                    capture_output=True,env=dict(env,SPOCKIFY_PUBLIC_BUILD_DATE=date))
+                self.assertNotEqual(failed.returncode, 0)
+                self.assertIn('valid source commit build date', failed.stderr)
+            env['SPOCKIFY_PUBLIC_BUILD_DATE'] = '2026-12-26T12:22:09+00:00'
+            subprocess.run(['node','--input-type=module'],input=program,text=True,
+                capture_output=True,env=env,check=True)
+            product = json.loads(output.read_text())
+            self.assertEqual(product['date'], '2026-12-26T12:22:09.000Z')
+            self.assertEqual(product['spockifyUpstreamBuildDate'], '2026-07-17T15:35:09Z')
+            self.assertEqual(product['commit'], 'upstream-commit')
+            self.assertEqual(product['version'], '1.129.1')
 
 
 class AsarInventoryTests(unittest.TestCase):
