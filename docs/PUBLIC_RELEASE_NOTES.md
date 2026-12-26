@@ -7,6 +7,7 @@
 - Optional terminal capture proposals no longer interrupt activation when unavailable in stable editors. Terminal selection/output context is available only when the editor permits those APIs. Older editors without shell-integration APIs use the existing remote filesystem bridge for terminal commands.
 - Verified first-party coding packages include complete MIT notices; third-party terms are retained and inventoried.
 - CLI context estimates include tool-call arguments and display remaining planning capacity.
+- Generated Harness instructions reflect the tools actually offered on each turn, including restricted or empty tool sets and text-only tool protocols.
 - Repeated context compaction preserves the original task after session serialization, alongside the latest instruction and retained tool result.
 - `SPOCKIFY_CONTEXT_WINDOW` configures the CLI planning window, with a 4,096-token reply reserve. It does not configure the model server's context window.
 - Extension help, setup, downloads and issue links point to the canonical public repository.

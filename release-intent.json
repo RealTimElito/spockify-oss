@@ -8,7 +8,7 @@
   ],
   "status": "candidate",
   "desktop_qualification": "requires-rebuilt-artifact-review",
-  "candidate_revision": 5,
+  "candidate_revision": 6,
   "candidate_changes": [
     "Complete ASAR licensing inventory and replaceable LGPL sources",
     "Exclude upstream Copilot host and its packaging hook",
@@ -16,6 +16,7 @@
     "Keep public desktop metadata readable and reject inaccessible AppImage payloads",
     "Update ASAR library size and integrity when replacing the LGPL encoding detector",
     "Invalidate stale bundled extension manifests on the first desktop upgrade launch",
-    "Keep stable editor activation complete when optional terminal proposals are unavailable"
+    "Keep stable editor activation complete when optional terminal proposals are unavailable",
+    "Align generated Harness instructions with each turn\u2019s actual offered tools"
   ]
 }

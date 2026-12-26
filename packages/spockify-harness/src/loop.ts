@@ -109,55 +109,71 @@ export function resolveCliMaxTurns(opts: {
   return DEFAULT_AGENT_MAX_TURNS;
 }
 
+type OfferedTools = ReturnType<ToolRegistry['openAiTools']>;
+
 function systemPrompt(
   mode: AgentMode,
   cwd: string,
+  offeredTools: OfferedTools,
+  nativeTools: boolean,
   agentsMd?: string,
   override?: string,
   skillBodies?: string[],
 ): string {
   const skills = skillBodies || [];
+  const agentsBlock = agentsMd
+    ? `\nProject memory (AGENTS.md / .spockify/AGENT.md):\n${agentsMd.slice(0, 12_000)}\n`
+    : '';
+  // Caller-owned roles and attached skills retain their existing contract.
   if (override?.trim()) {
-    const agentsBlock = agentsMd
-      ? `\nProject memory (AGENTS.md / .spockify/AGENT.md):\n${agentsMd.slice(0, 12_000)}\n`
-      : '';
     return applyAttachedSkills(
       `${override.trim()}\n\nWorking directory: ${cwd}${agentsBlock}`,
       skills,
     );
   }
+  const names = offeredTools.map(tool => tool.function.name);
+  const has = (name: string) => names.includes(name);
   const readOnly = isReadOnlyMode(mode);
+  const editors = ['apply_patch', 'edit_file', 'write_file'].filter(has);
+  const readers = ['grep', 'glob', 'glob_file_search', 'read', 'read_file'].filter(has);
+  const shell = ['shell', 'bash'].find(has);
+  const verifier = has('run_tests') ? 'run_tests' : shell;
+  const guidance = ['Use only the tools offered on this turn and their declared arguments.'];
+  if (names.length) {
+    guidance.push('Prefer executing available tools over pasting commands for the user.');
+    if (has('apply_patch')) guidance.push('Prefer apply_patch SEARCH/REPLACE; unified diffs are rejected.');
+    if (readers.length) guidance.push(`Use ${readers.join('/')} for focused inspection; use line ranges when the schema supports them.`);
+    if (shell) guidance.push(`Keep ${shell} focused; do not exfiltrate secrets.`);
+    if (!readOnly && editors.length && verifier) {
+      guidance.push(`You MUST ${editors.join(' or ')} to production source before calling ${verifier} for tests — do not repeat verification with an empty git diff.`);
+      guidance.push(`After edits, inspect their results, then verify using ${verifier}. Repair failures before claiming completion.`);
+    }
+    if (has('read_diagnostics')) guidance.push('Use read_diagnostics to inspect available diagnostics.');
+    if (!readOnly && has('git_reset')) guidance.push('Use git_reset when a failed change needs rollback.');
+    guidance.push('Be concise after tools finish. Do not claim verification without observed evidence.');
+  } else {
+    guidance.push('No tools are available on this turn. Answer from the supplied information; do not claim workspace inspection, changes or executed checks.');
+  }
   const modeBlock = readOnly
-    ? `Mode: PLAN/ASK (read-only). You may use read/read_file, grep, glob/glob_file_search only. No WRITE, shell, or apply_patch.`
-    : `Mode: BUILD/AGENT. Prefer apply_patch (SEARCH/REPLACE) over raw dumps. Use grep/glob/read-range instead of cat/ls thrash.
-You MUST apply_patch (or edit_file/write_file) to production source before calling run_tests — do not thrash run_tests/shell with an empty git diff.
-After edits: read the diagnostics included in the edit result, then call run_tests (or shell pytest). On red: repair with fail-object, or git_reset.
-Do not claim done without green evidence.`;
-
-  const agentsBlock = agentsMd
-    ? `\nProject memory (AGENTS.md / .spockify/AGENT.md):\n${agentsMd.slice(0, 12_000)}\n`
-    : '';
-
+    ? 'Mode: PLAN/ASK (read-only). Do not modify the workspace.'
+    : names.length ? 'Mode: BUILD/AGENT. Work within the offered capabilities.'
+      : 'Mode: ANALYSIS (no tools). Produce the requested answer from the supplied context.';
+  const toolProtocol = !names.length ? '' : nativeTools
+    ? 'Use the supplied native tool schemas. Do not invent tool names or arguments.'
+    : `Native tool calls are unavailable. Emit tool requests as JSON in a fenced block labelled tool. Each JSON object must have a name from the offered tools and arguments matching its schema.\nAvailable tool schemas:\n${JSON.stringify(offeredTools)}`;
   return applyAttachedSkills(
     `You are Spockify — an OpenCode-shaped coding agent in the user's terminal.
 
 Working directory: ${cwd}
 ${agentsBlock}
-Tools: read, grep, glob, apply_patch, bash/shell, run_tests, read_diagnostics, git_snapshot, git_reset, todowrite, write_file, edit_file, list_skills, activate_skill, ask_user.
+Tools: ${names.length ? names.join(', ') : 'none'}.
 
 CRITICAL:
-- Prefer executing tools over pasting commands for the user.
-- Prefer apply_patch SEARCH/REPLACE; unified diffs are rejected.
-- Prefer grep/glob/read with line ranges over unbounded cat/ls.
-- Keep shell focused; do not exfiltrate secrets.
-- Be concise after tools finish.
+${guidance.map(line => '- ' + line).join('\n')}
 
 ${modeBlock}
 
-If native tool_calls are unavailable, emit a tool fence:
-\`\`\`tool
-{"name":"shell","arguments":{"command":"pytest -q"}}
-\`\`\``,
+${toolProtocol}`,
     skills,
   );
 }
@@ -581,6 +597,8 @@ export async function runAgentTurn(options: {
       content: systemPrompt(
         mode,
         cwd,
+        [],
+        transport.nativeToolCalls !== false,
         agentsMd,
         options.systemPrompt,
         activeSkills,
@@ -635,9 +653,17 @@ export async function runAgentTurn(options: {
       emitDone({ cancelled: true });
       return present(false);
     }
+    const allowTools = options.visibleTools?.();
+    const offeredTools = allowTools
+      ? tools.filter((t) => allowTools.includes(t.function.name))
+      : tools;
+    const offeredNames = new Set(offeredTools.map((tool) => tool.function.name));
     const head = messages[0];
     if (head?.role === 'system') {
-      head.content = applyAttachedSkills(head.content, activeSkills);
+      head.content = systemPrompt(mode, cwd, offeredTools, transport.nativeToolCalls !== false,
+        agentsMd, options.systemPrompt, activeSkills);
+      if (social) head.content +=
+        '\n\nThe user is only greeting you. Reply in one or two sentences. Do not use tools, mention files, or describe the workspace.';
     }
     const packed = compactThread(messages, {
       maxTokens: options.compactAtTokens ?? DEFAULT_COMPACT_TOKENS,
@@ -660,11 +686,6 @@ export async function runAgentTurn(options: {
     let resolvedAnnounced: string | undefined;
     let spawnBreak: CodingSpawnSpec[] | null = null;
 
-    const allowTools = options.visibleTools?.();
-    const offeredTools = allowTools
-      ? tools.filter((t) => allowTools.includes(t.function.name))
-      : tools;
-    const offeredNames = new Set(offeredTools.map((tool) => tool.function.name));
     // Queueing a nudge on the final turn does not mean a later model request
     // was answered. Wait for its first response before recording inclusion.
     const guidanceInRequest = Boolean(repeatedReadControlMessage &&
@@ -880,6 +901,9 @@ export async function runAgentTurn(options: {
       if (text) messages.push({ role: 'assistant', content: text });
       if (
         continueOnProse &&
+        // A generated no-tool role cannot act on the default tool nudge.
+        // Explicit role prompts and caller-supplied nudges retain their policy.
+        (offeredTools.length > 0 || Boolean(options.systemPrompt?.trim()) || Boolean(options.proseNudge?.trim())) &&
         proseContinues < proseContinueLimit &&
         !(options.honorStructuredDone !== false && isStructuredDoneOrBlocked(text)) &&
         !isSocialTurn(lastRealUserText())
