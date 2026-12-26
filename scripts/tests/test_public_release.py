@@ -130,3 +130,39 @@ class GitHubRecoveryTests(unittest.TestCase):
                 return ''
             with self.assertRaisesRegex(ValueError,'differs'):self.run_release(directory,responder)
             self.assertFalse(any(args[:2] in [('release','upload'),('release','edit')] for args in calls))
+
+class PinnedDownloadTests(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        spec = importlib.util.spec_from_file_location('provision', ROOT/'scripts/runtime-kit/provision.py')
+        self.provision = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.provision)
+        self.input = {'name':'fixture.tar.gz', 'url':'https://example.invalid/fixture',
+                      'sha256':hashlib.sha256(b'pinned bytes').hexdigest()}
+
+    def test_transient_failure_retries_identical_input(self):
+        from urllib.error import HTTPError
+        with tempfile.TemporaryDirectory() as temporary, patch.object(self.provision.urllib.request, 'urlopen',
+                side_effect=[HTTPError(self.input['url'],503,'busy',{},None), io.BytesIO(b'pinned bytes')]) as fetch, patch.object(self.provision.time, 'sleep') as sleep:
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = self.provision.fetch(self.input, Path(temporary))
+            self.assertEqual(result.read_bytes(), b'pinned bytes')
+            self.assertEqual(fetch.call_count,2); sleep.assert_called_once_with(1)
+            self.assertEqual(fetch.call_args_list[0],fetch.call_args_list[1])
+
+    def test_digest_mismatch_is_not_retried_or_cached(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(self.provision.urllib.request, 'urlopen', return_value=io.BytesIO(b'changed')) as fetch, patch.object(self.provision.time, 'sleep') as sleep:
+            with self.assertRaisesRegex(ValueError,'digest mismatch'): self.provision.fetch(self.input,Path(temporary))
+            fetch.assert_called_once(); sleep.assert_not_called()
+            self.assertFalse((Path(temporary)/self.input['name']).exists())
+
+    def test_permanent_http_error_is_not_retried(self):
+        from urllib.error import HTTPError
+        with tempfile.TemporaryDirectory() as temporary, patch.object(self.provision.urllib.request, 'urlopen', side_effect=HTTPError(self.input['url'],404,'missing',{},None)) as fetch, patch.object(self.provision.time, 'sleep') as sleep:
+            with self.assertRaises(HTTPError): self.provision.fetch(self.input,Path(temporary))
+            fetch.assert_called_once(); sleep.assert_not_called()
+
+    def test_retries_are_bounded(self):
+        from urllib.error import HTTPError
+        with tempfile.TemporaryDirectory() as temporary, patch.object(self.provision.urllib.request, 'urlopen', side_effect=HTTPError(self.input['url'],503,'busy',{},None)) as fetch, patch.object(self.provision.time, 'sleep') as sleep:
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(HTTPError): self.provision.fetch(self.input,Path(temporary))
+            self.assertEqual(fetch.call_count,4); self.assertEqual(sleep.call_count,3)
