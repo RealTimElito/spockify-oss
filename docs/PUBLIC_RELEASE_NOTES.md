@@ -2,6 +2,7 @@
 
 ## Changes
 
+- Desktop upgrades refresh bundled extension metadata on the first launch, even when the underlying Code OSS version is unchanged.
 - Stock VS Code activation registers Tab completions through the stable API, preserving automatic suggestions and allowing Composer startup.
 - Verified first-party coding packages include complete MIT notices; third-party terms are retained and inventoried.
 - CLI context estimates include tool-call arguments and display remaining planning capacity.
