@@ -302,6 +302,12 @@ if [[ ! -x "$APPIMAGETOOL" ]]; then
 fi
 
 echo "== pack AppImage =="
+# Do not rely on the build user's UID or defer permission failures to users.
+inaccessible_payload="$(find "$APPDIR" \( -type f ! -perm -004 -o -type d ! -perm -005 -o -type f -perm -100 ! -perm -001 \) -print -quit)"
+if [[ -n "$inaccessible_payload" ]]; then
+  echo "AppImage payload is not readable/traversable/executable by other users: $inaccessible_payload" >&2
+  exit 1
+fi
 mkdir -p "$OUT_DIR"
 rm -f "${OUT_DIR}/${APPIMAGE_NAME}"
 echo "${SPOCKIFY_APPIMAGETOOL_SHA256}  ${APPIMAGETOOL}" | sha256sum --strict -c -
