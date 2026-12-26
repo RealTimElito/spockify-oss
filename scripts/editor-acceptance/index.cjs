@@ -13,7 +13,8 @@ exports.run = async () => {
   assert.equal(extension.packageJSON.version, process.env.SPOCKIFY_RELEASE_VERSION || '1.1.0');
   await extension.activate();
   const commands = await vscode.commands.getCommands(true);
-  for (const command of ['spockify.chat', 'spockify.inlineEdit', 'spockify.composer', 'spockify.agent.cancel']) {
+  for (const command of ['spockify.chat', 'spockify.inlineEdit', 'spockify.composer', 'spockify.agent.cancel',
+    'spockify.help', 'spockify.remoteSsh.connect']) {
     assert.ok(commands.includes(command), command + ' registered');
   }
   const configuration = vscode.workspace.getConfiguration('spockify');
@@ -116,7 +117,7 @@ exports.run = async () => {
     }
     fs.writeFileSync(process.env.SPOCKIFY_ACCEPTANCE_RESULT, JSON.stringify({
       editor: vscode.version, extension: extension.id, version: extension.packageJSON.version,
-      activation: true, coreCommandsRegistered: true, providerConfiguration: true,
+      activation: true, coreCommandsRegistered: true, lateCommandsRegistered: true, providerConfiguration: true,
       packagedInlineCompletion: true, workspaceEdit: true, cancellation: true,
       httpCancellationObserved: true, errorRecovery: true, requestCount: requests.length,
       upgradeSettingsPreserved: process.env.SPOCKIFY_UPGRADE_CHECK === '1',
