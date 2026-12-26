@@ -46,21 +46,43 @@ async function waitForShellIntegration(
   terminal: vscode.Terminal,
   timeoutMs: number,
 ): Promise<vscode.TerminalShellIntegration | undefined> {
-  if (terminal.shellIntegration) {
-    return terminal.shellIntegration;
+  let changeEvent: typeof vscode.window.onDidChangeTerminalShellIntegration;
+  try {
+    if (terminal.shellIntegration) {
+      return terminal.shellIntegration;
+    }
+    changeEvent = vscode.window.onDidChangeTerminalShellIntegration;
+  } catch {
+    return undefined;
   }
+  if (typeof changeEvent !== 'function') return undefined;
   return new Promise((resolve) => {
+    let sub: vscode.Disposable | undefined;
+    let settled = false;
+    const finish = (integration: vscode.TerminalShellIntegration | undefined) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      sub?.dispose();
+      resolve(integration);
+    };
     const timer = setTimeout(() => {
-      sub.dispose();
-      resolve(terminal.shellIntegration);
-    }, timeoutMs);
-    const sub = vscode.window.onDidChangeTerminalShellIntegration((e) => {
-      if (e.terminal === terminal && e.shellIntegration) {
-        clearTimeout(timer);
-        sub.dispose();
-        resolve(e.shellIntegration);
+      try {
+        finish(terminal.shellIntegration);
+      } catch {
+        finish(undefined);
       }
-    });
+    }, timeoutMs);
+    try {
+      sub = changeEvent((e) => {
+        if (e.terminal === terminal && e.shellIntegration) {
+          finish(e.shellIntegration);
+        }
+      });
+      if (settled) sub.dispose();
+    } catch {
+      finish(undefined);
+    }
   });
 }
 
@@ -89,16 +111,23 @@ async function execViaShellIntegration(
   const exitPromise = new Promise<number | undefined>((resolve) => {
     resolveExit = resolve;
   });
-  const exitSub = vscode.window.onDidEndTerminalShellExecution((e) => {
-    if (e.terminal !== term) {
-      return;
-    }
-    if (execution && e.execution !== execution) {
-      return;
-    }
-    exitSub.dispose();
-    resolveExit(e.exitCode);
-  });
+  let exitSub: vscode.Disposable | undefined;
+  try {
+    const exitEvent = vscode.window.onDidEndTerminalShellExecution;
+    if (typeof exitEvent !== 'function') return undefined;
+    exitSub = exitEvent((e) => {
+      if (e.terminal !== term) {
+        return;
+      }
+      if (execution && e.execution !== execution) {
+        return;
+      }
+      exitSub?.dispose();
+      resolveExit(e.exitCode);
+    });
+  } catch {
+    return undefined;
+  }
 
   try {
     execution = integration.executeCommand(command);

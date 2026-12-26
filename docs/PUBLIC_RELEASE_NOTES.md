@@ -4,7 +4,7 @@
 
 - Desktop upgrades refresh bundled extension metadata on the first launch, even when the underlying Code OSS version is unchanged.
 - Stock VS Code activation registers Tab completions through the stable API, preserving automatic suggestions and allowing Composer startup.
-- Optional terminal capture proposals no longer interrupt activation when unavailable in stable editors. Terminal selection/output context is available only when the editor permits those APIs.
+- Optional terminal capture proposals no longer interrupt activation when unavailable in stable editors. Terminal selection/output context is available only when the editor permits those APIs. Older editors without shell-integration APIs use the existing remote filesystem bridge for terminal commands.
 - Verified first-party coding packages include complete MIT notices; third-party terms are retained and inventoried.
 - CLI context estimates include tool-call arguments and display remaining planning capacity.
 - Repeated context compaction preserves the original task after session serialization, alongside the latest instruction and retained tool result.
