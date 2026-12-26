@@ -6,6 +6,7 @@ Audit date: 2026-12-26. Public baseline: `96023c10e663dc69c02b1976b24d97ef73a642
 | --- | --- | --- | --- |
 | Tool-call context accounting | Accepted source commit `398e6d769df16cf79c6fd08cbb7701f60ac7c3f8`; general coding harness | Existing harness; counts wire envelopes, no operator transport | Compaction regression tests and harness suite pass |
 | CLI remaining-context HUD | Same source, adapted for ordinary coding | Shared estimator; only `SPOCKIFY_CONTEXT_WINDOW`, no private provider profile | CLI tests pass; planning estimate, not model-server capacity |
+| Original task retention across compactions | Accepted source `9adf2f8c1277b1cab4656edac0b5edf16c2fc1f6`, integrated at `4600553c74eb38ddc9cc321f23a18a85f839f70b` | Two MIT Harness files only; no new dependencies or private runtime imports | Two regressions fail on the public baseline; repeated serialized compaction and userless-thread cases covered |
 | Terminal overlay bootstrap | Same source, exact self-contained IDE patch | Restores missing input for existing public extension test; not a desktop build-system backport | Public extension tests pass; native desktop not qualified |
 | Canonical extension links | Public defect | Existing identities preserved; no permission expansion | Correct manifest, help, settings and download links |
 | Host label filtering | Existing public regression test | General display helper only | Extension test passes |

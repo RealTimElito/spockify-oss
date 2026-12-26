@@ -90,3 +90,46 @@ it('compacts an old oversized tool call while preserving task, instructions and 
   for (const required of ['Keep authority unchanged.', 'Original task.', 'Now independently verify.',
     'Independent review pending']) assert.ok(text.includes(required));
 });
+
+
+it('retains the real task through serialized repeated compactions and preserves the latest tool pair', () => {
+  // User text that resembles the summary is still an ordinary task.
+  const task = { role: 'user' as const, content: '[Earlier turns compacted. Task and latest instruction are kept.]\nFix the original bug; preserve backward compatibility.' };
+  let messages: AgentMessage[] = [
+    { role: 'system', content: 'Keep system authority unchanged.' }, task,
+    { role: 'assistant', content: 'old output '.repeat(4000) },
+    { role: 'user', content: 'Keep the original API stable.' },
+  ];
+  for (let round = 0; round < 3; round++) {
+    const latest = { role: 'user' as const, content: `Latest instruction ${round}: verify the tests before finishing.` };
+    const call: AgentMessage = { role: 'assistant', content: '', toolCalls: [
+      { id: `test-${round}`, name: 'shell', arguments: { command: 'npm test' } },
+    ] };
+    const result: AgentMessage = { role: 'tool', name: 'shell', toolCallId: `test-${round}`, content: 'Tests passed.' };
+    messages.push({ role: 'assistant', content: 'discardable '.repeat(4000) }, latest, call, result);
+    const packed = compactThread(messages, { maxTokens: 2000, keepRecent: 1 });
+    assert.equal(packed.compacted, true);
+    assert.deepEqual(packed.messages.find(message => message.role === 'user'), task);
+    assert.equal(packed.messages.filter(message => message.content === task.content).length, 1);
+    assert.deepEqual(packed.messages.filter(message => message.role === 'user').at(-1), latest);
+    const callIndex = packed.messages.findIndex(message => message.toolCalls?.[0]?.id === `test-${round}`);
+    assert.ok(callIndex >= 0);
+    assert.deepEqual(packed.messages[callIndex + 1], result);
+    assert.equal(packed.messages[0]?.role, 'system');
+    messages = JSON.parse(JSON.stringify(packed.messages));
+  }
+});
+
+it('does not turn a generated summary into the first user task in a userless thread', () => {
+  const packed = compactThread([
+    { role: 'system', content: 'System instructions.' },
+    { role: 'assistant', content: 'old context '.repeat(1000) },
+    { role: 'assistant', content: 'Ready.' },
+  ], { maxTokens: 100, keepRecent: 1 });
+  assert.equal(packed.messages.some(message => message.role === 'user'), false);
+  const task: AgentMessage = { role: 'user', content: 'The first actual task.' };
+  packed.messages.push(task, { role: 'assistant', content: 'large output '.repeat(1000) },
+    { role: 'user', content: 'Latest instruction.' });
+  const next = compactThread(packed.messages, { maxTokens: 100, keepRecent: 1 });
+  assert.deepEqual(next.messages.find(message => message.role === 'user'), task);
+});

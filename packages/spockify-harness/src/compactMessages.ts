@@ -114,12 +114,21 @@ export function compactThread(
 
   const out: AgentMessage[] = [];
   if (systemIndex >= 0) out.push(messages[systemIndex]!);
-  if (summaryLines.length || opts.todos?.length) {
-    out.push({
-      role: 'user',
-      content: formatSummary(summaryLines, opts.todos, opts.skillBodies),
-    });
+  const summary: AgentMessage | undefined = summaryLines.length || opts.todos?.length
+    ? {
+        // Never introduce a synthetic first user task. Position, not a magic
+        // text prefix, preserves the real task on subsequent compactions and
+        // after serialization. A thread without a user gets assistant context.
+        role: firstUser === undefined ? 'assistant' : 'user',
+        content: formatSummary(summaryLines, opts.todos, opts.skillBodies),
+      }
+    : undefined;
+  if (firstUser === undefined && summary) out.push(summary);
+  for (const message of kept) {
+    out.push(message);
+    if (firstUser !== undefined && message === messages[firstUser] && summary) {
+      out.push(summary);
+    }
   }
-  out.push(...kept);
   return { messages: out, compacted: true };
 }

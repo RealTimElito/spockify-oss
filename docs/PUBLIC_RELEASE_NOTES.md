@@ -5,6 +5,7 @@
 - Stock VS Code activation registers Tab completions through the stable API, preserving automatic suggestions and allowing Composer startup.
 - Verified first-party coding packages include complete MIT notices; third-party terms are retained and inventoried.
 - CLI context estimates include tool-call arguments and display remaining planning capacity.
+- Repeated context compaction preserves the original task after session serialization, alongside the latest instruction and retained tool result.
 - `SPOCKIFY_CONTEXT_WINDOW` configures the CLI planning window, with a 4,096-token reply reserve. It does not configure the model server's context window.
 - Extension help, setup, downloads and issue links point to the canonical public repository.
 - GPU recovery reports SELinux device denials without silently changing persistent host policy.
