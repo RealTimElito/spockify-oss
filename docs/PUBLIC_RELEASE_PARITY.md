@@ -1,0 +1,20 @@
+# Public 1.1.0 candidate audit
+
+Audit date: 2026-12-26. Public baseline: `96023c10e663dc69c02b1976b24d97ef73a64284`. Latest observed GitHub desktop release: `ide-1.0.21`. Both registries report 1.0.21, under different existing publishers. No open public PRs were present at initial inspection.
+
+| Change | Accepted source / applicability | Dependencies and disclosure | Evidence / acceptance |
+| --- | --- | --- | --- |
+| Tool-call context accounting | Accepted source commit `398e6d769df16cf79c6fd08cbb7701f60ac7c3f8`; general coding harness | Existing harness; counts wire envelopes, no operator transport | Compaction regression tests and harness suite pass |
+| CLI remaining-context HUD | Same source, adapted for ordinary coding | Shared estimator; only `SPOCKIFY_CONTEXT_WINDOW`, no private provider profile | CLI tests pass; planning estimate, not model-server capacity |
+| Terminal overlay bootstrap | Same source, exact self-contained IDE patch | Restores missing input for existing public extension test; not a desktop build-system backport | Public extension tests pass; native desktop not qualified |
+| Canonical extension links | Public defect | Existing identities preserved; no permission expansion | Correct manifest, help, settings and download links |
+| Host label filtering | Existing public regression test | General display helper only | Extension test passes |
+| SELinux GPU diagnostics | Public launcher audit | Removes silent persistent boolean change; no protection disabled | Shell syntax and policy regression checks; Fedora report cause remains unknown |
+
+CLI, harness and extension manifests declare MIT where present. Explicit license notices are incomplete across workspace packages, and shadow-workspace lacks a package license declaration. This remains a distribution licensing blocker pending evidence or authorized clarification; no new license is inferred for that package. Runtime third-party notices must remain in candidate packages.
+
+Already accepted public changes since 1.0.21 include coding-loop reliability, model/tool compatibility, local llama-server transport and branding updates. Their presence in main is not equivalent to artifact or native installation qualification. No private history was merged. Private operator transport/provider topology, AOF, Engineering Director and OpenTest V3 changes are excluded from this candidate.
+
+The public export historically removes `apps/`, the desktop workflows and remote-SSH extension. The IDE input policy still requires those missing inputs. Restoring a complete public desktop build requires an explicit reviewed public-compatible patch; private desktop artifacts cannot be reused as public-source build evidence.
+
+Native Fedora 44 GPU, minimum-editor-version activation, isolated clean install/upgrade, complete desktop build, registry publication and independently downloaded 1.1.0 packages are not yet qualified. Insights cloning activity is not a verified user count.

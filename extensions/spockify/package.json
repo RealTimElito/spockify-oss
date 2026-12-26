@@ -2,15 +2,16 @@
   "name": "spockify",
   "displayName": "Spockify",
   "description": "Self-hosted coding assistant for open-weight models — chat, Tab, Ctrl+K, Composer, and Agents on your stack.",
-  "version": "1.0.21",
+  "version": "1.1.0",
   "publisher": "spockify",
   "license": "MIT",
   "icon": "media/spockify-icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Spockify/spockify-oss"
+    "url": "https://github.com/RealTimElito/spockify-oss"
   },
-  "homepage": "https://github.com/Spockify/spockify-oss",
+  "bugs": { "url": "https://github.com/RealTimElito/spockify-oss/issues" },
+  "homepage": "https://github.com/RealTimElito/spockify-oss",
   "engines": {
     "vscode": "^1.85.0"
   },

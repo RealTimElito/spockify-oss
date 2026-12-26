@@ -6,7 +6,7 @@
 # Fedora Podman: run.sh defaults to classic /dev/nvidia* (gpu.podman.devices.yml)
 # unless CDI is proven resolvable; only then uses docker-compose.gpu.podman.yml.
 # SELinux if devices are blocked:
-#   sudo setsebool -P container_use_devices on
+#   inspect device denials with sudo ausearch -m AVC -ts recent; keep enforcement enabled
 #
 # Verify:
 #   docker compose exec ollama nvidia-smi

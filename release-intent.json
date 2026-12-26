@@ -1,0 +1,7 @@
+{
+  "version": "1.1.0",
+  "tag": "ide-1.1.0",
+  "channels": ["github", "vscode-marketplace", "open-vsx"],
+  "status": "candidate",
+  "desktop_qualification": "pending-public-build-input-review"
+}

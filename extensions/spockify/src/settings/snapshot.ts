@@ -28,8 +28,8 @@ import type {
 } from './protocol';
 
 const RELEASES_URL =
-  'https://github.com/Spockify/spockify-oss/releases';
-const SITE_URL = 'https://github.com/Spockify/spockify-oss';
+  'https://github.com/RealTimElito/spockify-oss/releases';
+const SITE_URL = 'https://github.com/RealTimElito/spockify-oss';
 
 export function maskSecret(secret: string | undefined): string {
   if (!secret?.trim()) {

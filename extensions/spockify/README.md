@@ -4,14 +4,14 @@ Self-hosted coding stack for open-weight models. One kernel. Your GPUs.
 
 Chat, Tab completions, Ctrl+K, Composer, and Agents in VS Code / VSCodium / Spockify IDE — pointed at **your** server. There is no hosted Spockify.eu account picker in this extension.
 
-Source: [github.com/Spockify/spockify-oss](https://github.com/Spockify/spockify-oss)
+Source: [github.com/RealTimElito/spockify-oss](https://github.com/RealTimElito/spockify-oss)
 
 ## Setup (5 minutes)
 
 ### 1. Run Spockify locally
 
 ```bash
-git clone https://github.com/Spockify/spockify-oss.git
+git clone https://github.com/RealTimElito/spockify-oss.git
 cd spockify-oss
 cp .env.example .env
 make up
@@ -61,7 +61,7 @@ This client speaks OpenAI-compatible HTTP (`/v1/chat/completions`, `/v1/models`)
 
 ## Docs & downloads
 
-- Get Started (chat, IDE AppImage/deb, CLI): [spockify-oss README](https://github.com/Spockify/spockify-oss#get-started)
+- Get Started (chat, IDE AppImage/deb, CLI): [spockify-oss README](https://github.com/RealTimElito/spockify-oss#get-started)
 - Desktop IDE builds: follow the OSS README / release assets on that repo
 
 ## Privacy
@@ -70,4 +70,4 @@ API keys stay in VS Code Secret Storage. Requests go only to the base URL you se
 
 ## License
 
-MIT — [spockify-oss](https://github.com/Spockify/spockify-oss).
+MIT — [spockify-oss](https://github.com/RealTimElito/spockify-oss).

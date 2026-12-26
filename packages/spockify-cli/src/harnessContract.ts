@@ -15,6 +15,7 @@ export const REQUIRED_HARNESS_EXPORTS = [
   'codingPickerItems',
   'confirmOnce',
   'doneReason',
+  'estimateMessageTokens',
   'formatLabModelMissingError',
   'formatSessionPin',
   'isAutoModelId',

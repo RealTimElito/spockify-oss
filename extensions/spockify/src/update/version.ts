@@ -12,7 +12,7 @@ export type UpdateCandidate = {
 
 /** Fallback when feed omits releaseNotesUrl. */
 export const DEFAULT_RELEASES_URL =
-  'https://github.com/Spockify/spockify-oss/releases';
+  'https://github.com/RealTimElito/spockify-oss/releases';
 
 export function parseSemverish(v: string): [number, number, number] {
   const m = String(v)

@@ -1,0 +1,7 @@
+{
+  "name": "spockify-release-tools",
+  "private": true,
+  "version": "1.0.0",
+  "engines": { "node": ">=22" },
+  "dependencies": { "@vscode/vsce": "4.1.1", "ovsx": "1.5.0" }
+}

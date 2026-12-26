@@ -9,7 +9,7 @@
 #   sudo nvidia-ctk runtime configure --runtime=podman
 #   sudo systemctl --user restart podman.socket
 #   nvidia-ctk cdi list   # expect nvidia.com/gpu=all
-# SELinux: sudo setsebool -P container_use_devices on
+# SELinux: inspect device denials with sudo ausearch -m AVC -ts recent; keep enforcement enabled
 #
 # Verify after make gpu:
 #   podman exec "$(podman ps -qf name=ollama | head -1)" nvidia-smi

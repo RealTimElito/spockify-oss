@@ -90,7 +90,7 @@ import { buildAgentsRail, type SwarmRailWorker } from './agentsRail';
 const VIEW_TYPE = 'spockify.chatView';
 /** Docs / Get Started — not a hosted account endpoint. */
 const FULL_SPOCKIFY_URL =
-  'https://github.com/Spockify/spockify-oss#get-started';
+  'https://github.com/RealTimElito/spockify-oss#get-started';
 
 export { VIEW_TYPE as CHAT_VIEW_TYPE };
 

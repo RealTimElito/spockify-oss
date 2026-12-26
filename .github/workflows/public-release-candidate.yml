@@ -1,0 +1,47 @@
+name: Public release candidate
+on:
+  pull_request:
+    paths:
+      - 'release-intent.json'
+      - 'scripts/*public*'
+      - 'scripts/release-tools/**'
+      - '.github/workflows/public-release*'
+  push:
+    branches: [main]
+    paths: ['release-intent.json']
+permissions:
+  contents: read
+concurrency:
+  group: public-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate release intent
+        run: |
+          python3 - <<'PY'
+          import json, re
+          intent = json.load(open('release-intent.json'))
+          version = json.load(open('extensions/spockify/package.json'))['version']
+          assert intent['version'] == version and re.fullmatch(r'\d+\.\d+\.\d+', version)
+          assert intent['tag'] == 'ide-' + version
+          PY
+      - run: npm ci --prefix scripts/release-tools --ignore-scripts --no-audit --no-fund
+      - name: Build candidate from committed public inputs
+        run: python3 scripts/build-public-candidate.py --output "$RUNNER_TEMP/public-candidate"
+      - name: Test release gates
+        run: python3 -m unittest discover -s scripts/tests -p 'test_public_release.py'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-release-candidate
+          path: ${{ runner.temp }}/public-candidate/artifacts/
+          if-no-files-found: error
+          retention-days: 30

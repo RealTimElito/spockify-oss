@@ -90,6 +90,24 @@
         "extensions/spockify/package.json",
         "packages/spockify-harness/package.json"
       ]
+    },
+    "extension-cli": {
+      "include": [
+        "extensions/spockify/",
+        "packages/spockify-ide-client/",
+        "packages/spockify-codebase/",
+        "packages/spockify-mcp/",
+        "packages/spockify-shadow-workspace/",
+        "packages/spockify-harness/",
+        "packages/spockify-harness-host/",
+        "packages/spockify-cli/"
+      ],
+      "required": [
+        "extensions/spockify/package.json",
+        "extensions/spockify/package-lock.json",
+        "packages/spockify-cli/package.json",
+        "packages/spockify-harness/package.json"
+      ]
     }
   }
 }

@@ -11,10 +11,17 @@ const CHARS_PER_TOKEN = 4;
 const SUMMARY_LINES = 24;
 const LINE_CHARS = 160;
 
-export function estimateMessageTokens(messages: readonly AgentMessage[]): number {
+export function estimateMessageTokens(messages: readonly {
+  content?: string; name?: string; role?: string; toolCalls?: unknown; tool_calls?: unknown;
+  toolCallId?: string; tool_call_id?: string;
+}[]): number {
   let chars = 0;
   for (const message of messages) {
-    chars += (message.content || '').length + (message.name || '').length;
+    // Tool-call arguments can dwarf visible content. Count the wire envelope,
+    // but exclude archive-only reasoning that is never sent back to the model.
+    chars += JSON.stringify({ role: message.role, content: message.content || '',
+      name: message.name, tool_calls: message.toolCalls || message.tool_calls,
+      tool_call_id: message.toolCallId || message.tool_call_id }).length;
   }
   return Math.ceil(chars / CHARS_PER_TOKEN);
 }

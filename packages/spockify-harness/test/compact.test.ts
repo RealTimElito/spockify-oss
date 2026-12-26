@@ -70,3 +70,23 @@ describe('applyTodoWrite', () => {
     assert.equal(missing.ok, false);
   });
 });
+
+
+it('compacts an old oversized tool call while preserving task, instructions and todos', () => {
+  const messages: AgentMessage[] = [
+    { role: 'system', content: 'Keep authority unchanged.' },
+    { role: 'user', content: 'Original task.' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'large', name: 'write_file',
+      arguments: { path: 'example.txt', content: 'x'.repeat(200000) } }] },
+    { role: 'tool', content: 'written', toolCallId: 'large' },
+    { role: 'user', content: 'Now independently verify.' },
+  ];
+  assert.ok(estimateMessageTokens(messages) > 50000);
+  const packed = compactThread(messages, { maxTokens: 24000, keepRecent: 1,
+    todos: [{ id: 'review', content: 'Independent review pending', status: 'pending' }] });
+  assert.equal(packed.compacted, true);
+  assert.ok(estimateMessageTokens(packed.messages) < 24000);
+  const text = JSON.stringify(packed.messages);
+  for (const required of ['Keep authority unchanged.', 'Original task.', 'Now independently verify.',
+    'Independent review pending']) assert.ok(text.includes(required));
+});
