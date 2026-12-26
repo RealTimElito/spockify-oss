@@ -24,6 +24,6 @@ Linux downloads include the AppImage, Debian package, both registry-specific VSI
 
 ## Known limitations
 
-Native tests cover installation, activation, upgrade settings, completion acceptance through the editor command, workspace reopening, cancellation and controlled provider-error recovery. Provider tests use a loopback fixture, not a model-quality benchmark or physical-keypress test. AppImage acceptance covers extracted execution; FUSE mounting is a separate host requirement. Native Fedora 44 GPU behavior remains unverified, and the original `make demo-gpu` failure cause is unresolved. The improved diagnostics are not a claim that the original failure is fixed.
+Native tests cover installation, activation, upgrade settings, completion acceptance through the editor command, workspace reopening, cancellation and controlled provider-error recovery. Provider tests use a loopback fixture, not a model-quality benchmark or physical-keypress test. AppImage acceptance covers FUSE-mounted and extracted execution on Ubuntu 25.10; other hosts still need compatible sandbox and FUSE support. Native Fedora 44 GPU behavior remains unverified, and the original `make demo-gpu` failure cause is unresolved. The improved diagnostics are not a claim that the original failure is fixed.
 
 Release qualification signatures are GitHub artifact attestations with a custom publication-qualification predicate, not build-provenance claims. Verification instructions are in `docs/PUBLIC_RELEASE.md`. Registry publication is verified independently for each channel.
