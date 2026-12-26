@@ -13,7 +13,7 @@ import {
 export const ROUTED_VIA_SPOCKIFY = 'routed via spockify';
 
 const FORBIDDEN_IN_UI =
-  /\b(spark|data\.local|localhost|127\.0\.0\.1|homelab|litellm)\b/i;
+  /\b(GPUHost|spark|data\.local|localhost|127\.0\.0\.1|homelab|litellm)\b/i;
 
 export function isAutoModelId(id: string | undefined): boolean {
   if (!id) return false;
@@ -36,6 +36,7 @@ export function sanitizeModelId(id: string | undefined): string {
   if (!t) return '';
   if (FORBIDDEN_IN_UI.test(t)) {
     t = t
+      .replace(/GPUHost/gi, '')
       .replace(/spark/gi, '')
       .replace(/data\.local/gi, '')
       .replace(/localhost/gi, '')
@@ -98,6 +99,7 @@ export function formatModelAttribution(
 export function assertNoSparkLeak(text: string): string {
   if (!FORBIDDEN_IN_UI.test(text)) return text;
   return text
+    .replace(/\bGPUHost\b/gi, 'spockify')
     .replace(/\b[Ss]park\b/g, 'spockify')
     .replace(/\bdata\.local\b/gi, 'spockify.eu')
     .replace(/\blocalhost\b/gi, 'spockify.eu')

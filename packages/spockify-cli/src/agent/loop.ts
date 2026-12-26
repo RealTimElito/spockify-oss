@@ -51,6 +51,7 @@ export async function runAgentTurn(options: {
   askUser?: (prompt: string) => Promise<string>;
   permissions?: PermissionMemory;
   onEvent?: (e: AgentRuntimeEvent) => void;
+  compactAtTokens?: number;
 }): Promise<AgentMessage[]> {
   return runHarnessTurn({
     ...options,

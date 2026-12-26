@@ -1,6 +1,7 @@
 /** Claude Code–inspired terminal chrome for Spockify CLI. */
 
 import { formatSessionPin } from '@spockify/harness';
+import { formatContextLeft, formatContextLeftShort } from './contextMeter';
 import type { SlashCommand } from './slash';
 import {
   MAX_INPUT_ROWS,
@@ -60,6 +61,10 @@ export interface SessionUiState {
   autoPicked?: boolean;
   /** Evaluation harness chrome. */
   evalMode?: boolean;
+  /** Approximate tokens already in the thread (HUD). */
+  contextUsed?: number;
+  /** Model context window used by the HUD. */
+  contextWindow?: number;
 }
 
 export function shortPath(p: string, max = 36): string {
@@ -314,7 +319,18 @@ export function renderStatusLine(state: SessionUiState): string {
     state.yolo && state.mode === 'agent'
       ? ansi.yellow('run all')
       : ansi.dim('ask');
-  const parts: string[] = [ansi.cyan(pin), modePart, permPart];
+  const parts: string[] = [ansi.cyan(pin)];
+  if (state.contextWindow) {
+    parts.push(
+      ansi.dim(
+        formatContextLeftShort({
+          used: state.contextUsed || 0,
+          window: state.contextWindow,
+        }),
+      ),
+    );
+  }
+  parts.push(modePart, permPart);
   parts.push(state.email ? ansi.green(state.email) : ansi.dim('api-key'));
   return truncateVisible(`  ${parts.join(ansi.dim(' · '))}`, paintCols());
 }
@@ -504,6 +520,15 @@ export function renderStatusPanel(state: SessionUiState): string {
         ['Endpoint', state.baseUrl || 'https://spockify.eu'],
         ['Turns', String(state.turns)],
       ];
+  if (state.contextWindow) {
+    rows.push([
+      'Context',
+      formatContextLeft({
+        used: state.contextUsed || 0,
+        window: state.contextWindow,
+      }),
+    ]);
+  }
   const labelW = Math.max(...rows.map(([k]) => k.length));
   const body = rows
     .map(([k, v]) => `  ${ansi.dim(padVisible(k, labelW))}  ${v}`)

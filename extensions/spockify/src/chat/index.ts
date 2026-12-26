@@ -72,7 +72,7 @@ export function registerChatPanel(
     vscode.commands.registerCommand('spockify.chat.openFull', async () => {
       await vscode.env.openExternal(
         vscode.Uri.parse(
-          'https://github.com/Spockify/spockify-oss#get-started',
+          'https://github.com/RealTimElito/spockify-oss#get-started',
         ),
       );
     }),

@@ -171,7 +171,7 @@ Fedora / Podman NVIDIA setup (once):
   sudo nvidia-ctk runtime configure --runtime=podman
   sudo systemctl --user restart podman.socket
   nvidia-ctk cdi list    # expect nvidia.com/gpu=all
-  sudo setsebool -P container_use_devices on
+  # Inspect SELinux denials: sudo ausearch -m AVC -ts recent
   # then: make down && make gpu
 EOF
 }
@@ -564,23 +564,12 @@ try_regenerate_nvidia_cdi() {
   return 1
 }
 
-try_selinux_container_use_devices() {
-  if ! command -v getenforce >/dev/null 2>&1; then
-    return 1
+report_selinux_gpu_denial() {
+  if command -v getenforce >/dev/null 2>&1 && [[ "$(getenforce 2>/dev/null)" == "Enforcing" ]]; then
+    echo "SELinux is enforcing. Inspect recent device denials with: sudo ausearch -m AVC -ts recent" >&2
+    echo "Keep SELinux enabled; have an administrator review the denied device and a narrowly scoped policy." >&2
+    echo "No persistent SELinux policy has been changed by this launcher." >&2
   fi
-  local mode
-  mode="$(getenforce 2>/dev/null || true)"
-  if [[ "${mode}" != "Enforcing" ]]; then
-    return 1
-  fi
-  echo "Self-heal: SELinux Enforcing — trying container_use_devices..."
-  if sudo_n setsebool -P container_use_devices on; then
-    echo "Self-heal: setsebool -P container_use_devices on"
-    return 0
-  fi
-  echo "Self-heal: sudo needed for SELinux. Run exactly:" >&2
-  echo "  sudo setsebool -P container_use_devices on" >&2
-  return 1
 }
 
 # Rebuild FILES from current GPU/Podman/demo env (used after SPOCKIFY_PODMAN_GPU changes).
@@ -644,7 +633,7 @@ Checklist (run what print above asked for, then: make down && make gpu):
   3. CDI:          sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
                    sudo nvidia-ctk runtime configure --runtime=podman
                    nvidia-ctk cdi list    # expect nvidia.com/gpu=all
-  4. SELinux:      sudo setsebool -P container_use_devices on
+  4. SELinux:      # Inspect SELinux denials: sudo ausearch -m AVC -ts recent
   5. Devices path: SPOCKIFY_PODMAN_GPU=devices make gpu
   6. Docker:       install nvidia-container-toolkit, restart dockerd, remake gpu
 
@@ -703,18 +692,7 @@ ensure_ollama_gpu() {
         fi
       fi
 
-      # SELinux often blocks /dev/nvidia* into containers.
-      if try_selinux_container_use_devices; then
-        export SPOCKIFY_PODMAN_GPU=devices
-        init_compose_files
-        gpu_stack_reup
-        echo "Re-checking GPU inside Ollama (after SELinux bool)..."
-        if ollama_container_nvidia_smi; then
-          print_gpu_ok
-          warn_ollama_ps_cpu || true
-          return 0
-        fi
-      fi
+      report_selinux_gpu_denial
     elif ! host_nvidia_visible; then
       echo "Self-heal: no host NVIDIA device nodes — cannot fall back to devices." >&2
     fi

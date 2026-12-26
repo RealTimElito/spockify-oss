@@ -1,0 +1,230 @@
+name: Publish qualified public release
+on:
+  push:
+    branches: [main]
+    paths: ['docs/releases/independent-review.json']
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful post-merge public candidate run ID
+        required: true
+        type: string
+      version:
+        description: Reviewed semantic version (for example 1.1.0)
+        required: true
+        type: string
+      channel:
+        description: Resume only the outstanding publication channel
+        required: true
+        type: choice
+        options: [all, github, vscode-marketplace, open-vsx]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: public-release
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/main' && github.repository == 'RealTimElito/spockify-oss'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    outputs:
+      source: ${{ steps.gate.outputs.source }}
+      version: ${{ steps.inputs.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve release intent
+        id: inputs
+        env:
+          INPUT_RUN: ${{ inputs.candidate_run }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PYCODE'
+          import json, os, re
+          report = json.load(open('docs/releases/independent-review.json'))
+          version = os.environ.get('INPUT_VERSION') or report['release_version']
+          run = os.environ.get('INPUT_RUN') or str(report['candidate_run'])
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version) and re.fullmatch(r'\d+', run)
+          assert version == report['release_version'] and run == str(report['candidate_run'])
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\nrun={run}\n')
+          PYCODE
+      - name: Validate trusted inputs and protected environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ steps.inputs.outputs.run }}
+          RELEASE_VERSION: ${{ steps.inputs.outputs.version }}
+        run: |
+          [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api repos/RealTimElito/spockify-oss/environments/public-release > "$RUNNER_TEMP/environment.json"
+          python3 - "$RUNNER_TEMP/environment.json" <<'PY'
+          import json, sys
+          env = json.load(open(sys.argv[1]))
+          assert env.get('protection_rules'), 'Protected public-release environment must already exist'
+          assert env.get('deployment_branch_policy'), 'Configure main-only environment deployment policy'
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: public-release-candidate
+          run-id: ${{ steps.inputs.outputs.run }}
+          github-token: ${{ github.token }}
+          path: candidate
+      - name: Verify independent review, CI, provenance and exact artifact approvals
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.inputs.outputs.version }}
+          CANDIDATE_RUN: ${{ steps.inputs.outputs.run }}
+        run: |
+          python3 scripts/verify-public-release.py --artifacts candidate --version "$RELEASE_VERSION" --run-id "$CANDIDATE_RUN" > "$RUNNER_TEMP/qualification.log"
+          cat "$RUNNER_TEMP/qualification.log"
+          SOURCE="$(tail -1 "$RUNNER_TEMP/qualification.log")"
+          [[ "$SOURCE" =~ ^[a-f0-9]{40}$ ]]
+          echo "source=$SOURCE" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Acquire locked publishing tools without OIDC permission
+        run: |
+          npm ci --prefix scripts/release-tools --ignore-scripts --no-audit --no-fund
+          tar -czf "$RUNNER_TEMP/publishing-tools.tar.gz" scripts/release-tools/node_modules scripts/verify-public-registry.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-publishing-tools
+          path: ${{ runner.temp }}/publishing-tools.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualified-public-release
+          path: approved/*
+          if-no-files-found: error
+  attest:
+    needs: qualify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: public-release
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualified-public-release
+          path: qualified
+      - name: Recheck qualified bytes
+        working-directory: qualified
+        run: sha256sum --strict -c SHA256SUMS
+      - name: Sign release qualification statement
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: qualified/*
+          predicate-type: https://github.com/RealTimElito/spockify-oss/attestations/release-qualification/v1
+          predicate: >-
+            {"sourceCommit":"${{ needs.qualify.outputs.source }}",
+             "reviewCommit":"${{ github.sha }}",
+             "releaseVersion":"${{ needs.qualify.outputs.version }}",
+             "statement":"Exact artifacts passed the committed independent automated review and release qualification gate. This is a publication qualification statement, not build provenance."}
+  github:
+    needs: [qualify, attest]
+    if: inputs.channel == 'github' || inputs.channel == 'all' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: public-release
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualified-public-release
+          path: qualified
+      - name: Recheck qualified bytes
+        working-directory: qualified
+        run: sha256sum --strict -c SHA256SUMS
+      - name: Publish or recover GitHub channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
+          SOURCE: ${{ needs.qualify.outputs.source }}
+        run: python3 scripts/publish-public-github.py --version "$RELEASE_VERSION" --source "$SOURCE" --artifacts qualified
+      - name: Record GitHub outcome
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: echo "GitHub publication/download result $RESULT; preserve assets on failure." >> "$GITHUB_STEP_SUMMARY"
+  registries:
+    needs: [qualify, attest]
+    if: inputs.channel != 'github'
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [vscode-marketplace, open-vsx]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: public-release
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
+        with:
+          name: qualified-public-release
+          path: qualified
+      - uses: actions/download-artifact@v4
+        if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
+        with:
+          name: reviewed-publishing-tools
+          path: tools
+      - name: Unpack reviewed toolchain and recheck payload
+        if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
+        run: |
+          tar -xzf tools/publishing-tools.tar.gz
+          cd qualified
+          sha256sum --strict -c SHA256SUMS
+      - name: Check existing registry version
+        if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
+        id: registry
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
+        run: python3 scripts/verify-public-registry.py --channel "$CHANNEL" --version "$RELEASE_VERSION" --artifacts qualified --probe >> "$GITHUB_OUTPUT"
+      - name: Publish existing VS Code identity with OIDC
+        if: matrix.channel == 'vscode-marketplace' && steps.registry.outputs.published == 'false'
+        env:
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
+        run: scripts/release-tools/node_modules/.bin/vsce publish --oidc --packagePath "qualified/GiggleByteAB.spockify-$RELEASE_VERSION.vsix"
+      - name: Publish existing Open VSX identity with OIDC
+        if: matrix.channel == 'open-vsx' && steps.registry.outputs.published == 'false'
+        env:
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
+        run: scripts/release-tools/node_modules/.bin/ovsx publish --trusted-publishing "qualified/spockify.spockify-$RELEASE_VERSION.vsix"
+      - name: Independently download and verify registry package
+        if: steps.registry.outputs.published != ''
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
+        run: python3 scripts/verify-public-registry.py --channel "$CHANNEL" --version "$RELEASE_VERSION" --artifacts qualified
+      - name: Record channel outcome
+        if: always()
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
+          RESULT: ${{ job.status }}
+        run: |
+          echo "Channel: $CHANNEL; version: $RELEASE_VERSION; result: $RESULT" >> "$GITHUB_STEP_SUMMARY"
+          echo 'On failure, preserve artifacts and resume only this channel. Never replace published bytes.' >> "$GITHUB_STEP_SUMMARY"

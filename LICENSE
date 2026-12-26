@@ -1,0 +1,52 @@
+Spockify public repository license scope
+
+The MIT license below applies to original Spockify implementation in
+extensions/spockify, apps/spockify-ide/scripts, apps/spockify-ide/product,
+extensions/spockify-remote-ssh/scripts, scripts/runtime-kit, scripts/editor-acceptance,
+scripts/build-public-candidate.py, scripts/build-public-desktop.py,
+scripts/build-public-runtime.py, scripts/verify-public-release.py,
+scripts/verify-public-registry.py, scripts/publish-public-github.py,
+and the following packages only:
+spockify-cli, spockify-codebase, spockify-harness, spockify-harness-host,
+spockify-ide-client, spockify-mcp, spockify-shadow-workspace,
+spockify-harness-adapter-external, and spockify-oss-models.
+
+Embedded third-party material is excluded from that grant. In particular:
+- extensions/spockify/media/chat/katex retains its Khan Academy and other
+  contributors MIT notice.
+- packages/spockify-cli/skills-library/pentest-eval retains each component's
+  Apache-2.0 license and third-party copyright notices.
+- packages/opentest and docs/opentest are governed by packages/opentest/LICENSE.
+- services/openwebui/upstream retains its LICENSE, LICENSE_NOTICE and
+  LICENSE_HISTORY, including applicable branding conditions.
+- Downloaded Code OSS, Remote SSH, Electron, AppImage tools, dependencies and
+  model weights retain their respective upstream terms and notices.
+
+This file makes no blanket license grant for other repository paths, private
+implementations, customer-specific code, or material with unresolved ownership.
+It grants no trademark rights. Component notices take precedence for their own
+material. See docs/PUBLIC_LICENSES.md for the bounded distribution audit.
+
+---
+
+MIT License
+
+Copyright Spockify contributors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

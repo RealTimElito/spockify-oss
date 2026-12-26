@@ -1,0 +1,15 @@
+# Packaging intermediates / artifacts (also covered by repo root .gitignore)
+vendor/code-oss/
+VSCode-linux-*/
+VSCode-darwin-*/
+VSCode-win32-*/
+vendor/VSCode-*/
+vendor/vscode-reh-*/
+build/
+!build/.gitkeep
+*.AppImage
+*.AppImage.zsync
+*.deb
+*.zip
+SHA256SUMS
+SIZE.txt

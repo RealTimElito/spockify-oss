@@ -1,3 +1,4 @@
+import { compactAtTokensFor, contextMeterFor } from '../contextMeter';
 import type { ModelTransport } from '@spockify/ide-client';
 import {
   codingPickerItems,
@@ -385,7 +386,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
       auto: autoPicked && !pinLocked,
     });
     frame.text(16, 0, ansi.cyan(statusBits));
-    const right = running ? ansi.yellow(' thinking… ') : ansi.dim(' idle ');
+    const right = running ? ansi.yellow(' thinking… ') : ansi.dim(` ${contextMeterFor(model, history).label} `);
     frame.text(Math.max(0, cols - visLen(right) - 1), 0, right);
 
     // Chat panel
@@ -861,6 +862,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
           : undefined,
         skillBodies,
         todos: sessionTodos,
+        compactAtTokens: evalProfile ? undefined : compactAtTokensFor(model),
         agentsMd: evalProfile ? undefined : agentsMd,
         askUser: serializeAsk(
           (prompt) =>

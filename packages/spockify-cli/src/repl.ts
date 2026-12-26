@@ -1,3 +1,4 @@
+import { compactAtTokensFor, contextMeterFor } from './contextMeter';
 import type { ModelTransport } from '@spockify/ide-client';
 import {
   codingPickerItems,
@@ -312,6 +313,8 @@ export async function runRepl(opts: ReplOptions): Promise<void> {
     harnessId: opts.harnessId,
     skillIds,
     evalMode: evalProfile,
+    contextUsed: contextMeterFor(model, history).used,
+    contextWindow: contextMeterFor(model, history).window,
   });
 
   /** @returns true if caller should exit */
@@ -670,6 +673,7 @@ export async function runRepl(opts: ReplOptions): Promise<void> {
               return buildAgentPrompt(evalScope || {}, Boolean(opts.sourceRoot), evalScopeBrief);
             })()
           : undefined,
+        compactAtTokens: evalProfile ? undefined : compactAtTokensFor(model),
         agentsMd,
         skillBodies,
         todos: sessionTodos,

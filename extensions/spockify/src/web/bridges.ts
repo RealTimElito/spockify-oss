@@ -22,9 +22,9 @@ export function spockifyWebLinks(root = productRoot()) {
     scheduledAgents: `${base}/spockify/agents`,
     familyGuest: `${base}/admin/settings/spockify-family`,
     ide: `${base}/ide`,
-    help: 'https://github.com/Spockify/spockify-oss#get-started',
+    help: 'https://github.com/RealTimElito/spockify-oss#get-started',
     hub: `${base}/spockify`,
-    docs: 'https://github.com/Spockify/spockify-oss',
+    docs: 'https://github.com/RealTimElito/spockify-oss',
   } as const;
 }
 

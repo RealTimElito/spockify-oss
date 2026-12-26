@@ -205,3 +205,26 @@ jobs:
         \ docker/verify-sbom.sh docker/pilot-rehearsal.sh \\\n  docker/test/production-profile.test.sh\
         \ docker/test/slo.test.sh \\\n  docker/test/canary-pack.test.sh docker/test/sbom.test.sh\n\
         bash docker/pilot-rehearsal.sh\n"
+
+  public-release-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Release gate tests and launcher syntax
+        run: |
+          python3 -m unittest discover -s scripts/tests -p test_public_release.py
+          bash -n docker/run.sh
+      - name: Build extension dependency graph
+        run: |
+          for package in spockify-ide-client spockify-mcp spockify-codebase spockify-shadow-workspace spockify-harness spockify-harness-host; do
+            npm ci --prefix "packages/$package" --ignore-scripts --no-audit --no-fund
+            npm run build --prefix "packages/$package"
+          done
+          npm ci --prefix extensions/spockify --ignore-scripts --no-audit --no-fund
+          npm run compile --prefix extensions/spockify
+      - name: Extension regression tests
+        run: npm test --prefix extensions/spockify

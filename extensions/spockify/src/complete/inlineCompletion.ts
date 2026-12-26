@@ -552,7 +552,11 @@ export function registerInlineCompletions(
   context.subscriptions.push(
     vscode.languages.registerInlineCompletionItemProvider(
       { pattern: '**' },
-      provider,
+      {
+        // Register only stable API members. Exposing the optional partial-accept
+        // hook makes stock VS Code reject the provider during activation.
+        provideInlineCompletionItems: provider.provideInlineCompletionItems.bind(provider),
+      },
     ),
   );
 

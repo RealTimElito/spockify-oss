@@ -6,7 +6,7 @@ There is no hosted Spockify.eu account picker. Connect local compose or any Open
 
 **Open this page anytime:** Command Palette → **Spockify: Help & Tips** (`spockify.help`).
 
-Source: [github.com/Spockify/spockify-oss](https://github.com/Spockify/spockify-oss)
+Source: [github.com/RealTimElito/spockify-oss](https://github.com/RealTimElito/spockify-oss)
 
 ---
 
@@ -15,7 +15,7 @@ Source: [github.com/Spockify/spockify-oss](https://github.com/Spockify/spockify-
 ### 1. Run Spockify locally
 
 ```bash
-git clone https://github.com/Spockify/spockify-oss.git
+git clone https://github.com/RealTimElito/spockify-oss.git
 cd spockify-oss
 cp .env.example .env
 make up
@@ -102,5 +102,5 @@ API keys stay in VS Code Secret Storage. Requests go only to the base URL you se
 
 ## Docs
 
-- [spockify-oss Get Started](https://github.com/Spockify/spockify-oss#get-started)
-- Releases: [spockify-oss/releases](https://github.com/Spockify/spockify-oss/releases)
+- [spockify-oss Get Started](https://github.com/RealTimElito/spockify-oss#get-started)
+- Releases: [spockify-oss/releases](https://github.com/RealTimElito/spockify-oss/releases)

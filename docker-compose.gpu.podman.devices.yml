@@ -6,7 +6,7 @@
 # (multi-GPU, optional uvm/dri). This committed file is the single-GPU template
 # and is packed into the download kit.
 #
-# SELinux: sudo setsebool -P container_use_devices on
+# SELinux: inspect device denials with sudo ausearch -m AVC -ts recent; keep enforcement enabled
 
 name: spockify
 

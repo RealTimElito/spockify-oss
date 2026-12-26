@@ -1,0 +1,73 @@
+name: Public release candidate
+on:
+  pull_request:
+    paths:
+      - 'release-intent.json'
+      - 'scripts/*public*'
+      - 'scripts/release-tools/**'
+      - '.github/workflows/public-release*'
+  push:
+    branches: [main]
+    paths: ['release-intent.json']
+permissions:
+  contents: read
+concurrency:
+  group: public-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate release intent
+        run: |
+          python3 - <<'PY'
+          import json, re
+          intent = json.load(open('release-intent.json'))
+          version = json.load(open('extensions/spockify/package.json'))['version']
+          assert intent['version'] == version and re.fullmatch(r'\d+\.\d+\.\d+', version)
+          assert intent['tag'] == 'ide-' + version
+          PY
+      - run: npm ci --prefix scripts/release-tools --ignore-scripts --no-audit --no-fund
+      - name: Build candidate from committed public inputs
+        run: python3 scripts/build-public-candidate.py --output "$RUNNER_TEMP/public-candidate"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.18.0'
+      - name: Install Linux desktop build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libxkbfile-dev libsecret-1-dev libkrb5-dev libx11-dev libxrandr-dev libxfixes-dev libxinerama-dev libxcursor-dev libxi-dev libgtk-3-dev libnss3 python3-pil squashfs-tools
+      - name: Build Linux desktop from pinned public inputs
+        run: python3 scripts/build-public-desktop.py --candidate "$RUNNER_TEMP/public-candidate"
+      - name: Install and exercise packaged desktop with sandbox enabled
+        env:
+          SPOCKIFY_EXTENSION_ID: spockify.spockify
+          SPOCKIFY_ACCEPTANCE_RESULT: ${{ runner.temp }}/desktop-acceptance.json
+        run: |
+          sudo apt-get install -y xvfb "$RUNNER_TEMP/public-candidate/artifacts/Spockify-IDE_$(python3 -c 'import json; print(json.load(open("release-intent.json"))["version"])')_amd64.deb"
+          mkdir -p "$RUNNER_TEMP/editor-user/User" "$RUNNER_TEMP/editor-workspace"
+          python3 - <<'PYCONFIG'
+          import json, os, pathlib
+          path=pathlib.Path(os.environ['RUNNER_TEMP'])/'editor-user/User/settings.json'
+          path.write_text(json.dumps({'spockify.baseUrl':'http://127.0.0.1:49199','spockify.completions.warmOnStartup':False,'update.mode':'none','telemetry.telemetryLevel':'off'}))
+          PYCONFIG
+          timeout 120s xvfb-run -a /usr/share/spockify-ide/spockify-ide --disable-gpu --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/editor-user" --extensions-dir "$RUNNER_TEMP/editor-extensions" --extensionDevelopmentPath=/usr/share/spockify-ide/resources/app/extensions/spockify --extensionTestsPath="$GITHUB_WORKSPACE/scripts/editor-acceptance/index.cjs" "$RUNNER_TEMP/editor-workspace"
+          test -s "$SPOCKIFY_ACCEPTANCE_RESULT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-release-acceptance
+          path: ${{ runner.temp }}/desktop-acceptance.json
+          if-no-files-found: error
+      - name: Test release gates
+        run: python3 -m unittest discover -s scripts/tests -p 'test_public_release.py'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-release-candidate
+          path: ${{ runner.temp }}/public-candidate/artifacts/
+          if-no-files-found: error
+          retention-days: 30
