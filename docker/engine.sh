@@ -61,6 +61,8 @@ pick_podman() {
 
 # docker compose version can succeed while dockerd is down (Fedora / podman-docker).
 docker_engine_ok() {
+  # The Podman compatibility executable is not Docker Engine; use its own GPU/volume path.
+  if docker --version 2>/dev/null | grep -qi "podman version"; then return 1; fi
   command -v docker >/dev/null 2>&1 \
     && docker compose version >/dev/null 2>&1 \
     && docker info >/dev/null 2>&1

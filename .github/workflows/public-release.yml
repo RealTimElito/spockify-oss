@@ -18,6 +18,11 @@ on:
         required: true
         type: choice
         options: [all, github, vscode-marketplace, open-vsx]
+      verify_only:
+        description: Verify an accepted upload without any publishing attempt
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -42,9 +47,13 @@ jobs:
         env:
           INPUT_RUN: ${{ inputs.candidate_run }}
           INPUT_VERSION: ${{ inputs.version }}
+          INPUT_VERIFY_ONLY: ${{ inputs.verify_only }}
+          INPUT_CHANNEL: ${{ inputs.channel }}
         run: |
           python3 - <<'PYCODE'
           import json, os, re
+          if os.environ.get('INPUT_VERIFY_ONLY') == 'true':
+              assert os.environ.get('INPUT_CHANNEL') in ('vscode-marketplace', 'open-vsx'), 'verify_only requires one registry channel'
           report = json.load(open('docs/releases/independent-review.json'))
           version = os.environ.get('INPUT_VERSION') or report['release_version']
           run = os.environ.get('INPUT_RUN') or str(report['candidate_run'])
@@ -197,28 +206,35 @@ jobs:
           cd qualified
           sha256sum --strict -c SHA256SUMS
       - name: Check existing registry version
-        if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
+        if: inputs.verify_only != true && (inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push')
         id: registry
         env:
           CHANNEL: ${{ matrix.channel }}
           RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
         run: python3 scripts/verify-public-registry.py --channel "$CHANNEL" --version "$RELEASE_VERSION" --artifacts qualified --probe >> "$GITHUB_OUTPUT"
       - name: Publish existing VS Code identity with OIDC
-        if: matrix.channel == 'vscode-marketplace' && steps.registry.outputs.published == 'false'
+        if: matrix.channel == 'vscode-marketplace' && steps.registry.outputs.published == 'false' && inputs.verify_only != true
         env:
           RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
         run: scripts/release-tools/node_modules/.bin/vsce publish --oidc --packagePath "qualified/GiggleByteAB.spockify-$RELEASE_VERSION.vsix"
       - name: Publish existing Open VSX identity with OIDC
-        if: matrix.channel == 'open-vsx' && steps.registry.outputs.published == 'false'
+        if: matrix.channel == 'open-vsx' && steps.registry.outputs.published == 'false' && inputs.verify_only != true
         env:
           RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
         run: scripts/release-tools/node_modules/.bin/ovsx publish --trusted-publishing "qualified/spockify.spockify-$RELEASE_VERSION.vsix"
       - name: Independently download and verify registry package
-        if: steps.registry.outputs.published != ''
+        id: verify
+        if: steps.registry.outputs.published != '' || (inputs.verify_only == true && inputs.channel == matrix.channel)
         env:
           CHANNEL: ${{ matrix.channel }}
           RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
-        run: python3 scripts/verify-public-registry.py --channel "$CHANNEL" --version "$RELEASE_VERSION" --artifacts qualified
+        run: python3 scripts/verify-public-registry.py --channel "$CHANNEL" --version "$RELEASE_VERSION" --artifacts qualified --wait-seconds 300 --check-listing > registry-verification.json
+      - uses: actions/upload-artifact@v4
+        if: steps.verify.outcome == 'success'
+        with:
+          name: registry-verification-${{ matrix.channel }}
+          path: registry-verification.json
+          retention-days: 30
       - name: Record channel outcome
         if: always()
         env:
@@ -227,4 +243,4 @@ jobs:
           RESULT: ${{ job.status }}
         run: |
           echo "Channel: $CHANNEL; version: $RELEASE_VERSION; result: $RESULT" >> "$GITHUB_STEP_SUMMARY"
-          echo 'On failure, preserve artifacts and resume only this channel. Never replace published bytes.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'On verification failure after an accepted upload, preserve artifacts and resume this channel with verify_only=true. Never replace published bytes.' >> "$GITHUB_STEP_SUMMARY"

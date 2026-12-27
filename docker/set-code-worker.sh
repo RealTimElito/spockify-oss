@@ -152,6 +152,10 @@ if [[ "${SKIP_ON}" -eq 1 ]]; then
   exit 0
 fi
 
+if [[ -f "${ROOT}/.env" ]]; then
+  assignments="$(python3 "${HERE}/env_config.py" "${ROOT}/.env")" || exit 1
+  eval "${assignments}"
+fi
 detect_engine
 
 FILES=(-f docker-compose.yml)
@@ -169,12 +173,7 @@ if using_podman && [[ -f "${ROOT}/docker-compose.podman.yml" ]]; then
   export SPOCKIFY_PGDATA="${SPOCKIFY_PGDATA:-spockify_pgdata}"
 fi
 
-if [[ -f "${ROOT}/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "${ROOT}/.env"
-  set +a
-fi
+
 
 compose() {
   "${ENGINE[@]}" "${FILES[@]}" "$@"

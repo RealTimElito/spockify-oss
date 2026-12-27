@@ -2,7 +2,7 @@
   "name": "spockify",
   "displayName": "Spockify",
   "description": "Self-hosted coding assistant for open-weight models \u2014 chat, Tab, Ctrl+K, Composer, and Agents on your stack.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "spockify",
   "license": "MIT",
   "icon": "media/spockify-icon.png",

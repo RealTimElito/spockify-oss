@@ -415,17 +415,22 @@ export function registerHarnessTools(registry: ToolRegistry): void {
     {
       name: 'apply_patch',
       description:
-        'Apply SEARCH/REPLACE hunks to a file (only legal write format). Rejects unified diffs.',
+        'Apply SEARCH/REPLACE hunks, a Codex Begin Patch body, or a bare hunk to one file. Rejects git unified diffs. Supply path (or a supported alias), unless the Codex body names the file.',
       mutates: true,
       parameters: {
         type: 'object',
         properties: {
           path: { type: 'string' },
+          file: { type: 'string', description: 'Alias for path' },
+          filepath: { type: 'string', description: 'Alias for path' },
+          file_path: { type: 'string', description: 'Alias for path' },
+          target: { type: 'string', description: 'Alias for path' },
           patch: { type: 'string', description: 'SEARCH\\n...\\nREPLACE\\n...' },
           search: { type: 'string' },
           replace: { type: 'string' },
         },
-        required: ['path'],
+        // The executor resolves aliases or a path embedded in a Codex body.
+        // Requiring `path` here would contradict supported invocation forms.
       },
     },
     async (args, ctx) => {

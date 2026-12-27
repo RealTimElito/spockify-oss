@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isIP } from 'node:net';
 
-export const DEFAULT_BASE_URL = 'https://spockify.eu';
+export const DEFAULT_BASE_URL = 'http://127.0.0.1:3080';
 /** Primary coding model (orchestrator routes code → gpt-oss-20b; codestral is fallback). */
 export const DEFAULT_MODEL = 'gpt-oss-20b';
 
@@ -33,12 +33,9 @@ export function labTwinBaseCandidates(): string[] {
 }
 
 export function formatUnreachableHint(baseUrl: string): string {
-  return (
-    `For local OSS compose use --base-url http://127.0.0.1:3080 ` +
-    `(or export SPOCKIFY_BASE_URL / WEBUI_URL). Lab twin: SPOCKIFY_LAB_HOST=<host> ` +
-    `or SPOCKIFY_BASE_URL=http://<host>:30400. Tried host: ${baseUrl}. ` +
-    `Cloud default is ${DEFAULT_BASE_URL}.`
-  );
+  return `Check the configured provider and its /v1/models endpoint. ` +
+    `Use --base-url with your provider root (without /v1), or set SPOCKIFY_BASE_URL. ` +
+    `Local Compose defaults to ${DEFAULT_BASE_URL}. Tried host: ${baseUrl}.`;
 }
 
 export interface SpockifyCredentials {

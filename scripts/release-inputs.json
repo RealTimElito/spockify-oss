@@ -27,7 +27,11 @@
         "docker/add-model.sh",
         "docker/set-chat-worker.sh",
         "docker/set-code-worker.sh",
-        "docker-run.sh"
+        "docker-run.sh",
+        "docker/env_config.py",
+        "scripts/doctor.py",
+        "docs/LINUX_INSTALLATION.md",
+        "docker/check-production-secrets.sh"
       ],
       "required": [
         "docker/build-kit.sh",
@@ -54,7 +58,11 @@
         "docker/add-model.sh",
         "docker/set-chat-worker.sh",
         "docker/set-code-worker.sh",
-        "docker-run.sh"
+        "docker-run.sh",
+        "docker/env_config.py",
+        "scripts/doctor.py",
+        "docs/LINUX_INSTALLATION.md",
+        "docker/check-production-secrets.sh"
       ]
     },
     "docker-images": {

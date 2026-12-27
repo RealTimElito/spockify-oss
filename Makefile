@@ -1,7 +1,21 @@
 # Public Compose Makefile. Homelab k8s/release targets stay in the private tree.
-.PHONY: help up down clean logs status gpu gpou demo demo-gpu kit docker-kit compose-up compose-down build-cli migrate ide add-model add-image-model set-chat-worker set-code-worker model-dashboard bench-dry-run bench-smoke bench-swe-lite cybergym-install cybergym-dry-run cybergym-smoke cybergym
+.PHONY: doctor doctor-cli doctor-gpu doctor-report help up down clean logs status gpu gpou demo demo-gpu kit docker-kit compose-up compose-down build-cli migrate ide add-model add-image-model set-chat-worker set-code-worker model-dashboard bench-dry-run bench-smoke bench-swe-lite cybergym-install cybergym-dry-run cybergym-smoke cybergym
+
+doctor:
+	python3 scripts/doctor.py $(if $(filter 1,$(GPU)),--gpu,)
+
+doctor-gpu:
+	python3 scripts/doctor.py --gpu
+
+doctor-report:
+	python3 scripts/doctor.py --report $(if $(filter 1,$(GPU)),--gpu,)
+
+doctor-cli:
+	python3 scripts/doctor.py --cli
 
 help:
+	@echo "make doctor      read-only Compose prerequisites (GPU=1 adds driver checks)"
+	@echo "make doctor-cli  read-only CLI build prerequisites"
 	@echo "make up          start chat (./docker/run.sh — podman-compose if present, else Docker if the API is up)"
 	@echo "make down        stop containers (keeps ./data)"
 	@echo "make clean       stop compose leftovers / free ports (keeps ./data; CLEAN_DATA=1 to wipe)"
@@ -68,8 +82,10 @@ kit docker-kit:
 	./docker/pack-release.sh
 
 build-cli:
-	cd packages/spockify-ide-client && npm install && npm run build
-	cd packages/spockify-cli && npm install && npm run build
+	@set -e; for package in spockify-mcp spockify-ide-client spockify-harness spockify-harness-host spockify-cli; do \
+		npm ci --ignore-scripts --prefix packages/$$package; \
+		npm run build --prefix packages/$$package; \
+	done
 	chmod +x packages/spockify-cli/dist/index.js
 	@echo "Run: node packages/spockify-cli/dist/index.js"
 	@echo "Or:  cd packages/spockify-cli && npm link"

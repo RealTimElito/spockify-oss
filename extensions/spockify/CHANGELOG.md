@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1
+
+- Preserve parallel tool-call/result groups during context compaction.
+- Reject invalid tool arguments before execution and apply coding-task preflight consistently.
+- Improve compatible-provider and local-first setup documentation.
+- Keep existing publisher identities, settings and credential storage.
+
+The companion CLI fixes generic OpenAI-compatible provider discovery and piped-output truncation. Repository tooling adds read-only diagnostics and safer Compose startup/cleanup. Native Fedora 44 GPU compatibility remains unqualified; the original report awaits evidence.
+
+
 ## 1.1.0
 
 - Correct repository, help, download and issue links to `RealTimElito/spockify-oss`.

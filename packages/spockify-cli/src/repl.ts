@@ -1,3 +1,4 @@
+import { oneShotExitCode } from './outcome';
 import { compactAtTokensFor, contextMeterFor } from './contextMeter';
 import type { ModelTransport } from '@spockify/ide-client';
 import {
@@ -53,7 +54,7 @@ import {
   type SavedChat,
 } from './pentestEval/continue';
 import { DoublePressExit, type ExitKey } from './exitGuard';
-import { readBoxedLine, readLineRaw } from './inputRaw';
+import { InputClosedError, readBoxedLine, readLineRaw } from './inputRaw';
 import {
   isModelMetaCommand,
   resolveModelId,
@@ -281,6 +282,7 @@ export async function runRepl(opts: ReplOptions): Promise<void> {
   }
   let turns = 0;
   let shouldExit = false;
+  let requiredInputUnavailable = false;
   let turnAbort: AbortController | undefined;
   let stackModels: ModelPreset[] | null = null;
   const permissions = new PermissionMemory();
@@ -341,11 +343,21 @@ export async function runRepl(opts: ReplOptions): Promise<void> {
   };
   process.on('SIGINT', onSigInt);
 
-  const readLine = () =>
-    readLineRaw({
+  const readLine = async () => {
+    try { return await readLineRaw({
       onInterrupt: handleInterrupt,
       shouldExit: () => shouldExit,
-    });
+    }); } catch (error) {
+      if (error instanceof InputClosedError) {
+        requiredInputUnavailable = true;
+        shouldExit = true;
+        if (opts.prompt) process.exitCode = 1;
+        turnAbort?.abort();
+        write(renderError(error.message));
+      }
+      throw error;
+    }
+  };
 
   const confirm = async (
     name: string,
@@ -689,6 +701,7 @@ export async function runRepl(opts: ReplOptions): Promise<void> {
           return ans.trim();
         }),
         onEvent: (ev) => {
+          if (ev.type === 'done' && opts.prompt && !evalProfile) process.exitCode = requiredInputUnavailable ? 1 : oneShotExitCode(doneReason(ev));
           if (ev.type === 'status') {
             const guidance = harnessGuidanceLabel(ev.text);
             if (guidance) {
@@ -846,6 +859,7 @@ export async function runRepl(opts: ReplOptions): Promise<void> {
       md.flush();
       if (evalProfile) persistEval();
       if (signal.aborted || shouldExit) {
+        if (opts.prompt && !evalProfile) process.exitCode = requiredInputUnavailable ? 1 : 130;
         write(renderHint('Cancelled.'));
         return;
       }

@@ -28,6 +28,10 @@ import {
 
 export type RawLineResult = 'exit' | 'retry' | string;
 
+export class InputClosedError extends Error {
+  constructor() { super('Required input is unavailable because stdin is closed. Rerun interactively to answer the question.'); }
+}
+
 /** Shared across REPL turns so ↑/↓ recall prior prompts. */
 const sharedInputHistory: string[] = [];
 
@@ -214,16 +218,34 @@ export async function readLineRaw(options: {
   shouldExit: () => boolean;
 }): Promise<RawLineResult> {
   if (!input.isTTY) {
-    return await new Promise<RawLineResult>((resolve) => {
+    if (input.readableEnded || input.destroyed) throw new InputClosedError();
+    return await new Promise<RawLineResult>((resolve, reject) => {
       let buf = '';
+      const cleanup = () => {
+        input.off('data', onData);
+        input.off('end', onEnd);
+        input.off('close', onEnd);
+        input.off('error', onError);
+        input.pause();
+      };
+      const onEnd = () => {
+        cleanup();
+        if (buf.length) resolve(buf.replace(/\r$/, ''));
+        else reject(new InputClosedError());
+      };
+      const onError = () => { cleanup(); reject(new InputClosedError()); };
       const onData = (chunk: Buffer) => {
         buf += chunk.toString('utf8');
         if (buf.includes('\n')) {
-          input.off('data', onData);
+          cleanup();
           resolve(buf.replace(/\r?\n.*/, ''));
         }
       };
+      input.once('end', onEnd);
+      input.once('close', onEnd);
+      input.once('error', onError);
       input.on('data', onData);
+      input.resume();
     });
   }
 

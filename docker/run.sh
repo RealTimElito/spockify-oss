@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Spockify with Docker Compose or Podman. Works on Ubuntu and Fedora (SELinux).
+# Start Spockify with Docker Compose or Podman. See docs/LINUX_INSTALLATION.md for qualification.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,7 +28,7 @@ Usage: ./docker/run.sh [up|down|logs|pull-model|status] [--gpu] [--demo [profile
               /dev/nvidia* devices by default; CDI (nvidia.com/gpu=all) only
               when proven resolvable (nvidia-ctk list + podman probe).
               Aborts if neither works. After up, verifies nvidia-smi inside
-              Ollama and self-heals (strip CDI → devices; SELinux) when possible.
+              Ollama; host security and toolkit configuration are never changed.
   --demo [profile]
               Apply docker-compose.demo.yml (default profile: security).
               Authorized scoped security assessments for spockify-auto —
@@ -110,21 +110,16 @@ selinux_hint() {
     root="$(storage_root)"
     if [[ "${mode}" == "Enforcing" ]]; then
       echo "SELinux is Enforcing — compose bind mounts already use :z."
-      mkdir -p "${root}"
-      if command -v chcon >/dev/null 2>&1; then
-        chcon -Rt container_file_t "${root}" 2>/dev/null || true
-        echo "If a volume is Permission denied: sudo chcon -Rt container_file_t ${root}"
-      fi
+      echo "If a mount is denied, review its ownership and SELinux AVC records; no host labels are changed by this launcher."
     fi
   fi
 }
 
 load_env() {
   if [[ -f "${ROOT}/.env" ]]; then
-    set -a
-    # shellcheck disable=SC1091
-    source "${ROOT}/.env"
-    set +a
+    local assignments
+    assignments="$(python3 "${HERE}/env_config.py" "${ROOT}/.env")" || return 1
+    eval "${assignments}"
   fi
 }
 
@@ -152,7 +147,7 @@ wait_http() {
   local url="$1" name="$2" tries="${3:-90}"
   local i=0
   echo "Waiting for ${name} at ${url}..."
-  until curl -fsS "${url}" >/dev/null 2>&1; do
+  until curl --connect-timeout 2 --max-time 5 -fsS "${url}" >/dev/null 2>&1; do
     i=$((i + 1))
     if [[ "${i}" -ge "${tries}" ]]; then
       echo "${name} did not become ready. Recent logs:" >&2
@@ -168,8 +163,6 @@ print_podman_gpu_cdi_setup() {
 Fedora / Podman NVIDIA setup (once):
   sudo dnf install -y nvidia-container-toolkit
   sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
-  sudo nvidia-ctk runtime configure --runtime=podman
-  sudo systemctl --user restart podman.socket
   nvidia-ctk cdi list    # expect nvidia.com/gpu=all
   # Inspect SELinux denials: sudo ausearch -m AVC -ts recent
   # then: make down && make gpu
@@ -208,11 +201,7 @@ podman_cdi_probe_resolvable() {
   rt="$(runtime_bin)"
   ensure_xdg_defaults
   device="nvidia.com/gpu=all"
-  if ! nvidia-ctk cdi list 2>/dev/null | grep -Eq 'nvidia\.com/gpu=all'; then
-    if nvidia-ctk cdi list 2>/dev/null | grep -Eq 'nvidia\.com/gpu=0'; then
-      device="nvidia.com/gpu=0"
-    fi
-  fi
+  nvidia-ctk cdi list 2>/dev/null | grep -Eq 'nvidia\.com/gpu=all' || return 1
   img="$(podman_cdi_probe_image)"
   # Create+rm is enough to catch "unresolvable CDI"; no nvidia-smi required.
   if out="$("${rt}" run --rm --device "${device}" "${img}" true 2>&1)"; then
@@ -345,7 +334,7 @@ append_podman_gpu_overlay() {
   local want_devices=0
   local cdi_ok=0
 
-  if podman_cdi_nvidia_resolvable; then
+  if [[ "${force_mode}" != "devices" ]] && podman_cdi_nvidia_resolvable; then
     cdi_ok=1
   fi
 
@@ -444,17 +433,6 @@ EOF
   exit 1
 }
 
-# Passwordless sudo only (never prompt). Returns 1 if sudo needs a password.
-sudo_n() {
-  if ! command -v sudo >/dev/null 2>&1; then
-    return 1
-  fi
-  if ! sudo -n true >/dev/null 2>&1; then
-    return 1
-  fi
-  sudo -n "$@"
-}
-
 host_nvidia_visible() {
   if host_has_nvidia_gpu_nodes; then
     return 0
@@ -481,13 +459,9 @@ print_gpu_host_checks() {
     echo "  nvidia-ctk: not installed"
   fi
   if podman_cdi_lists_gpu; then
-    if podman_cdi_nvidia_resolvable; then
-      echo "  CDI nvidia.com/gpu: listed + probe OK"
-    else
-      echo "  CDI nvidia.com/gpu: listed but NOT resolvable (will use /dev/nvidia*)"
-    fi
+    echo "  CDI nvidia.com/gpu: listed (not a container-access test)"
   else
-    echo "  CDI nvidia.com/gpu: not listed (default: /dev/nvidia* devices)"
+    echo "  CDI nvidia.com/gpu: not listed"
   fi
   if command -v getenforce >/dev/null 2>&1; then
     echo "  SELinux: $(getenforce 2>/dev/null || echo unknown)"
@@ -501,7 +475,7 @@ ollama_container_nvidia_smi() {
   _OLLAMA_NVIDIA_SMI_OUT=""
   if using_podman; then
     local cid
-    cid="$("${rt}" ps -qf name=ollama | head -1 || true)"
+    cid="$(compose ps -q ollama | head -1 || true)"
     if [[ -z "${cid}" ]]; then
       return 1
     fi
@@ -531,7 +505,7 @@ warn_ollama_ps_cpu() {
   rt="$(runtime_bin)"
   if using_podman; then
     local cid
-    cid="$("${rt}" ps -qf name=ollama | head -1 || true)"
+    cid="$(compose ps -q ollama | head -1 || true)"
     [[ -n "${cid}" ]] || return 0
     out="$("${rt}" exec "${cid}" ollama ps 2>/dev/null || true)"
   else
@@ -545,23 +519,6 @@ warn_ollama_ps_cpu() {
     echo "ollama ps (optional):"
     printf '%s\n' "${out}" | head -n 8
   fi
-}
-
-try_regenerate_nvidia_cdi() {
-  if ! command -v nvidia-ctk >/dev/null 2>&1; then
-    echo "Self-heal: nvidia-ctk missing — cannot regenerate CDI."
-    return 1
-  fi
-  ensure_xdg_defaults
-  echo "Self-heal: trying passwordless CDI regenerate..."
-  if sudo_n mkdir -p /etc/cdi \
-    && sudo_n nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml; then
-    echo "Self-heal: wrote /etc/cdi/nvidia.yaml"
-    return 0
-  fi
-  echo "Self-heal: sudo needed for CDI. Run exactly:" >&2
-  echo "  sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml" >&2
-  return 1
 }
 
 report_selinux_gpu_denial() {
@@ -582,7 +539,7 @@ init_compose_files() {
       FILES=(-f compose.pull.yml)
     fi
   fi
-  if [[ "${GPU}" -eq 1 ]]; then
+  if [[ "${GPU}" -eq 1 && "${CMD:-up}" == "up" ]] && ! using_podman; then
     if [[ -f "${ROOT}/docker-compose.gpu.yml" ]]; then
       FILES+=(-f docker-compose.gpu.yml)
     elif [[ -f "${ROOT}/compose.gpu.yml" ]]; then
@@ -607,7 +564,7 @@ init_compose_files() {
   if [[ "${GPU}" -eq 1 ]]; then
     ensure_xdg_defaults
   fi
-  if [[ "${GPU}" -eq 1 ]] && using_podman; then
+  if [[ "${GPU}" -eq 1 && "${CMD:-up}" == "up" ]] && using_podman; then
     append_podman_gpu_overlay
   fi
 }
@@ -631,8 +588,7 @@ Checklist (run what print above asked for, then: make down && make gpu):
   1. Host GPU:     ls -l /dev/nvidia0 /dev/nvidiactl && nvidia-smi
   2. Toolkit:      sudo dnf install -y nvidia-container-toolkit   # or apt
   3. CDI:          sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml
-                   sudo nvidia-ctk runtime configure --runtime=podman
-                   nvidia-ctk cdi list    # expect nvidia.com/gpu=all
+                                    nvidia-ctk cdi list    # expect nvidia.com/gpu=all
   4. SELinux:      # Inspect SELinux denials: sudo ausearch -m AVC -ts recent
   5. Devices path: SPOCKIFY_PODMAN_GPU=devices make gpu
   6. Docker:       install nvidia-container-toolkit, restart dockerd, remake gpu
@@ -698,7 +654,6 @@ ensure_ollama_gpu() {
     fi
   else
     # Docker: toolkit/CDI fixes usually need interactive sudo / dockerd restart.
-    try_regenerate_nvidia_cdi || true
     echo "Self-heal (Docker): if nvidia-smi still fails, install nvidia-container-toolkit," >&2
     echo "  restart the Docker daemon, then: make down && make gpu" >&2
   fi
@@ -739,17 +694,15 @@ while [[ "${_i}" -lt "${#_args[@]}" ]]; do
   _i=$((_i + 1))
 done
 
-detect_engine
-
-# PODMAN_GPU_ACTIVE_MODE set by append_podman_gpu_overlay (cdi|devices).
-PODMAN_GPU_ACTIVE_MODE=""
-init_compose_files
-
-if [[ ! -f "${ROOT}/.env" && -f "${ROOT}/.env.example" ]]; then
+if [[ "${CMD}" == "up" && ! -f "${ROOT}/.env" && -f "${ROOT}/.env.example" ]]; then
   cp "${ROOT}/.env.example" "${ROOT}/.env"
   echo "Wrote .env from .env.example — edit secrets before publishing this host."
 fi
 load_env
+detect_engine
+# Environment overrides must be loaded before runtime/overlay selection.
+PODMAN_GPU_ACTIVE_MODE=""
+init_compose_files
 if [[ "${SPOCKIFY_PRODUCTION:-}" == "1" || "${SPOCKIFY_PROFILE:-}" == "production" ]]; then
   # Fail closed: placeholder secrets and open signup are not a production profile.
   "${HERE}/check-production-secrets.sh"
@@ -872,7 +825,7 @@ case "${CMD}" in
     echo
     echo "Chat UI:  http://localhost:${SPOCKIFY_CHAT_PORT:-3080}"
     echo "API:      http://localhost:${SPOCKIFY_API_PORT:-4000}/v1"
-    echo "Models:   ${OLLAMA_PULL_MODELS:-${DEFAULT_OLLAMA_PULL_MODELS}}"
+    echo "Models:   ${OLLAMA_PULL_MODELS-${DEFAULT_OLLAMA_PULL_MODELS}}"
     echo "Model pull runs in the background. Watch with:"
     echo "          ${ENGINE[*]} ${FILES[*]} logs -f ollama-pull"
     if [[ -n "${DEMO_PROFILE}" ]]; then

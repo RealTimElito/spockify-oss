@@ -4,26 +4,23 @@
 # does not need SHELL=["/bin/bash","-c"] (often ignored).
 set -euo pipefail
 
-LOCAL=""
-for f in /tmp/payload/*.AppImage; do
-  if [[ -f "${f}" ]]; then LOCAL="${f}"; break; fi
-done
-
-if [[ -n "${LOCAL}" ]]; then
-  echo "Using local AppImage ${LOCAL}"
-  cp "${LOCAL}" /tmp/Spockify-IDE.AppImage
+# Require one explicitly selected release payload and its reviewed checksum.
+[[ "${APPIMAGE_SHA256:-}" =~ ^[0-9a-fA-F]{64}$ ]] || {
+  echo "Set APPIMAGE_SHA256 from the reviewed release SHA256SUMS before building." >&2; exit 1;
+}
+shopt -s nullglob
+payloads=(/tmp/payload/*.AppImage)
+if [[ "${#payloads[@]}" -gt 1 ]]; then
+  echo "Keep exactly one approved AppImage in payload/." >&2; exit 1
+elif [[ "${#payloads[@]}" -eq 1 ]]; then
+  cp "${payloads[0]}" /tmp/Spockify-IDE.AppImage
 else
-  URL="${APPIMAGE_URL:-}"
-  if [[ -z "${URL}" ]]; then
-    if [[ "${TARGETARCH:-}" == "arm64" ]]; then
-      URL="https://spockify.eu/downloads/Spockify-IDE-0.9.16-aarch64.AppImage"
-    else
-      URL="https://spockify.eu/downloads/Spockify-IDE-0.9.16-x86_64.AppImage"
-    fi
-  fi
-  echo "Fetching ${URL}"
-  curl -fL --connect-timeout 20 --retry 3 -o /tmp/Spockify-IDE.AppImage "${URL}"
+  [[ "${APPIMAGE_URL:-}" == https://* ]] || {
+    echo "Provide an approved local AppImage or an explicit HTTPS APPIMAGE_URL." >&2; exit 1;
+  }
+  curl -fL --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 600 --retry 2 -o /tmp/Spockify-IDE.AppImage "${APPIMAGE_URL}"
 fi
+printf '%s  %s\n' "${APPIMAGE_SHA256}" /tmp/Spockify-IDE.AppImage | sha256sum --check --strict
 
 chmod +x /tmp/Spockify-IDE.AppImage
 cd /tmp && ./Spockify-IDE.AppImage --appimage-extract

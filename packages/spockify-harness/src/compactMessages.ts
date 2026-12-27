@@ -100,6 +100,23 @@ export function compactThread(
       if (role === 'user' || role === 'system') break;
     }
   }
+  // Keep a requested tool round atomically. A recent tail can start between
+  // parallel results: keeping only its assistant and final result would leave
+  // the other calls unanswered on the next provider request. Preserve existing
+  // results verbatim; do not fabricate results for an interrupted round.
+  for (let start = 0; start < messages.length; start++) {
+    if (messages[start]?.role !== 'assistant' || !messages[start]?.toolCalls?.length) continue;
+    let end = start + 1;
+    while (end < messages.length && messages[end]?.role === 'tool') end++;
+    let retain = false;
+    for (let index = start; index < end; index++) {
+      if (mustKeep.has(index)) { retain = true; break; }
+    }
+    if (retain) {
+      for (let index = start; index < end; index++) mustKeep.add(index);
+    }
+    start = end - 1;
+  }
 
   const summaryLines: string[] = [];
   const kept: AgentMessage[] = [];

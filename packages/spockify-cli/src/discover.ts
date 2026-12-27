@@ -36,10 +36,10 @@ export async function probeBaseUrl(baseUrl: string): Promise<boolean> {
 }
 
 /**
- * Prefer env / local compose when SPOCKIFY_BASE_URL is unset, before cloud
- * credentials or https://spockify.eu.
+ * Explicit configuration wins; otherwise use a saved host or local Compose.
+ * A new installation never falls back to a hosted account.
  */
-export async function discoverBaseUrl(explicit?: string): Promise<string> {
+export async function discoverBaseUrl(explicit?: string, savedBaseUrl?: string): Promise<string> {
   if (explicit?.trim()) return explicit.trim().replace(/\/+$/, '');
 
   const fromEnv = process.env.SPOCKIFY_BASE_URL?.trim();
@@ -47,6 +47,8 @@ export async function discoverBaseUrl(explicit?: string): Promise<string> {
 
   const fromWebui = process.env.WEBUI_URL?.trim();
   if (fromWebui) return fromWebui.replace(/\/+$/, '');
+
+  if (savedBaseUrl?.trim()) return savedBaseUrl.trim().replace(/\/+$/, '');
 
   for (const candidate of [...labTwinBaseCandidates(), ...LOCAL_BASE_CANDIDATES]) {
     if (await probeBaseUrl(candidate)) return candidate;
@@ -123,20 +125,20 @@ export async function resolveStackApiBackend(
   baseUrl: string,
 ): Promise<'owui' | 'litellm'> {
   const root = baseUrl.replace(/\/+$/, '');
-  if (/:(4000)(\/|$)/.test(root)) return 'litellm';
+  // The standard OpenAI route works for Ollama, llama.cpp and compatible
+  // proxies. Use OWUI's distinct route only after a positive product check.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PROBE_MS);
   try {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), PROBE_MS);
-    const res = await fetch(`${root}/health/liveliness`, { signal: ctrl.signal });
-    clearTimeout(t);
-    if (res.ok) {
-      const text = await res.text();
-      if (/alive/i.test(text)) return 'litellm';
+    const response = await fetch(`${root}/api/config`, { signal: ctrl.signal });
+    if (response.ok) {
+      const config = await response.json() as { status?: unknown; version?: unknown; features?: unknown };
+      if (config.status === true && typeof config.version === 'string' &&
+          config.features !== null && typeof config.features === 'object') return 'owui';
     }
-  } catch {
-    /* not LiteLLM */
-  }
-  return 'owui';
+  } catch { /* Missing, unreachable or non-JSON product discovery is not OWUI. */ }
+  finally { clearTimeout(timer); }
+  return 'litellm';
 }
 
 export async function fetchStackModels(options: {

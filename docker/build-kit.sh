@@ -17,6 +17,17 @@ ZIP="${DIST}/spockify-docker-${VERSION}.zip"
 rm -rf "${STAGE}"
 mkdir -p "${STAGE}/postgres-init"
 
+cp "${ROOT}/LICENSE" "${STAGE}/LICENSE"
+cat > "${STAGE}/LICENSE-SCOPE.txt" <<'EOF'
+The repository LICENSE contains the complete MIT notice for the explicitly
+listed original Spockify files. In this kit, top-level run.sh, clean.sh,
+engine.sh, env_config.py, add-model.sh, set-chat-worker.sh, set-code-worker.sh,
+ollama-pull.sh and check-production-secrets.sh originate under docker/;
+docker-compose.yml originates from docker/compose.pull.yml.
+Other files retain their existing terms. This is not a blanket grant for kit
+contents, container images, dependencies, downloaded payloads or model weights.
+No trademark rights are granted. A local kit build is not publication approval.
+EOF
 cp "${ROOT}/docker/compose.pull.yml" "${STAGE}/docker-compose.yml"
 cp "${ROOT}/docker-compose.gpu.yml" "${STAGE}/docker-compose.gpu.yml"
 cp "${ROOT}/docker-compose.gpu.podman.yml" "${STAGE}/docker-compose.gpu.podman.yml"
@@ -36,10 +47,16 @@ cp "${ROOT}/config/modelfiles/coder.Modelfile" "${STAGE}/modelfiles/"
 cp "${ROOT}/config/modelfiles/devstral-16g.Modelfile" "${STAGE}/modelfiles/"
 cp "${ROOT}/config/modelfiles/llama3.2-3b-cpu.Modelfile" "${STAGE}/modelfiles/"
 cp "${ROOT}/config/orchestrator-prompt.md" "${STAGE}/"
-cp "${ROOT}/docker/README.md" "${STAGE}/README.md"
+sed 's#../docs/LINUX_INSTALLATION.md#docs/LINUX_INSTALLATION.md#g' "${ROOT}/docker/README.md" > "${STAGE}/README.md"
 cp "${ROOT}/docker/run.sh" "${STAGE}/run.sh"
 chmod +x "${STAGE}/run.sh"
 cp "${ROOT}/docker/engine.sh" "${STAGE}/engine.sh"
+cp "${ROOT}/docker/env_config.py" "${STAGE}/env_config.py"
+cp "${ROOT}/docker/check-production-secrets.sh" "${STAGE}/check-production-secrets.sh"
+chmod +x "${STAGE}/check-production-secrets.sh"
+mkdir -p "${STAGE}/scripts" "${STAGE}/docs"
+cp "${ROOT}/scripts/doctor.py" "${STAGE}/scripts/doctor.py"
+cp "${ROOT}/docs/LINUX_INSTALLATION.md" "${STAGE}/docs/LINUX_INSTALLATION.md"
 cp "${ROOT}/docker/clean.sh" "${STAGE}/clean.sh"
 chmod +x "${STAGE}/clean.sh"
 cp "${ROOT}/docker/add-model.sh" "${STAGE}/add-model.sh"
@@ -53,7 +70,13 @@ chmod +x "${STAGE}/docker-run.sh"
 
 cat > "${STAGE}/Makefile" <<'EOF'
 # Unpacked compose kit (run.sh lives next to this file).
-.PHONY: help up down clean logs status gpu demo demo-gpu add-model set-chat-worker set-code-worker
+.PHONY: doctor doctor-gpu doctor-report help up down clean logs status gpu demo demo-gpu add-model set-chat-worker set-code-worker
+doctor:
+	python3 scripts/doctor.py
+doctor-gpu:
+	python3 scripts/doctor.py --gpu
+doctor-report:
+	python3 scripts/doctor.py --report
 help:
 	@echo "make up       ./run.sh"
 	@echo "make down     stop containers (keeps ./data)"

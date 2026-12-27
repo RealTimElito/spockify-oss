@@ -50,6 +50,10 @@ for arg in "$@"; do
   esac
 done
 
+if [[ -f "${ROOT}/.env" ]]; then
+  assignments="$(python3 "${HERE}/env_config.py" "${ROOT}/.env")" || exit 1
+  eval "${assignments}"
+fi
 detect_engine
 
 FILES=(-f docker-compose.yml)
@@ -65,12 +69,7 @@ if using_podman && [[ -f "${ROOT}/docker-compose.podman.yml" ]]; then
   export SPOCKIFY_PGDATA="${SPOCKIFY_PGDATA:-spockify_pgdata}"
 fi
 
-if [[ -f "${ROOT}/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "${ROOT}/.env"
-  set +a
-fi
+
 
 storage_root() {
   printf '%s\n' "${STORAGE_ROOT:-${ROOT}/data/spockify}"
@@ -88,6 +87,16 @@ compose_supports_remove_orphans() {
 echo "Engine: ${ENGINE[*]}"
 echo "Stopping Spockify compose project..."
 
+data_root="$(storage_root)"
+if [[ "${WANT_DATA}" -eq 1 ]]; then
+  expected="${ROOT}/data/spockify"
+  actual="$(realpath -m -- "${data_root}")"
+  if [[ "${actual}" != "${expected}" || -L "${data_root}" ]]; then
+    echo "Refusing automatic deletion of custom or symlinked STORAGE_ROOT. Data retained; review and remove it manually if intended." >&2
+    exit 1
+  fi
+fi
+
 down_args=()
 if compose_supports_remove_orphans; then
   down_args+=(--remove-orphans)
@@ -98,51 +107,21 @@ fi
 if ! compose down "${down_args[@]}"; then
   # podman-compose may reject -v / --remove-orphans; retry bare down.
   echo "compose down with extras failed; retrying plain down..." >&2
-  compose down || true
+  compose down
 fi
 
-# Catch leave-behinds that compose down missed (common on Fedora / podman-compose).
-rt="$(runtime_bin)"
+# Compose owns cleanup; do not remove unrelated containers by name prefix.
 removed_extra=0
-collect_ids() {
-  local id
-  for id in $(
-    {
-      "${rt}" ps -aq --filter "label=com.docker.compose.project=spockify" 2>/dev/null || true
-      "${rt}" ps -aq --filter "label=io.podman.compose.project=spockify" 2>/dev/null || true
-      "${rt}" ps -aq --filter "name=^spockify[-_]" 2>/dev/null || true
-    } | awk 'NF' | sort -u
-  ); do
-    printf '%s\n' "${id}"
-  done
-}
-
-mapfile -t leftover_ids < <(collect_ids || true)
-if [[ "${#leftover_ids[@]}" -gt 0 ]]; then
-  echo "Removing leftover Spockify containers..."
-  for id in "${leftover_ids[@]}"; do
-    "${rt}" rm -f "${id}" >/dev/null 2>&1 || true
-    removed_extra=1
-  done
-fi
-
 data_root="$(storage_root)"
 wiped_vol=0
 if [[ "${WANT_DATA}" -eq 1 ]]; then
   if [[ -d "${data_root}" ]]; then
     echo "Wiping local data: ${data_root}"
-    rm -rf "${data_root}"
+    rm -rf -- "${data_root}"
   else
     echo "No data dir at ${data_root} (nothing to wipe)."
   fi
-  # Named volume (Podman) — project-prefixed and bare names both show up in the wild.
-  for vol in spockify_pgdata spockify_spockify_pgdata; do
-    if "${rt}" volume inspect "${vol}" >/dev/null 2>&1; then
-      echo "Removing volume ${vol}"
-      "${rt}" volume rm -f "${vol}" >/dev/null 2>&1 || true
-      wiped_vol=1
-    fi
-  done
+
 fi
 
 echo

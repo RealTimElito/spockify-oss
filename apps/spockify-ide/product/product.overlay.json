@@ -25,7 +25,7 @@
     }
   },
   "quality": "stable",
-  "spockifyIdeVersion": "1.1.0",
+  "spockifyIdeVersion": "1.1.1",
   "updateUrl": "",
   "extensionsGallery": {
     "serviceUrl": "https://open-vsx.org/vscode/gallery",
