@@ -72,6 +72,16 @@ class InstallationTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertFalse((root/'.env').exists());self.assertFalse((root/'data').exists())
 
+    def test_image_config_id_is_not_presented_as_registry_digest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root,log,environ=self.fixture(temp)
+            shutil.copyfile(ROOT/'docker/record-image-digests.sh',root/'docker/record-image-digests.sh')
+            (root/'bin/docker').write_text('#!/bin/bash\nif [[ "$*" == *".Id"* ]]; then echo sha256:'+'a'*64+'; fi\nexit 0\n')
+            result=subprocess.run(['bash','docker/record-image-digests.sh'],cwd=root,env=dict(environ,TMPDIR=temp),capture_output=True,text=True,timeout=10)
+            self.assertEqual(result.returncode,1,result.stderr)
+            self.assertNotIn('@sha256:',result.stdout)
+            self.assertIn('no verified local RepoDigest',result.stdout)
+
     def test_explicit_empty_models_skips_every_runtime_call(self):
         result=subprocess.run(['sh',str(ROOT/'docker/ollama-pull.sh')],env=dict(os.environ,OLLAMA_PULL_MODELS=''),capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)

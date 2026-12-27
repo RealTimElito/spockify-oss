@@ -38,6 +38,10 @@ class DoctorTests(unittest.TestCase):
         with patch.dict(doctor.os.environ, {'SPOCKIFY_CONTAINER_ENGINE':''}), patch.object(doctor.shutil,'which',return_value='/fixture/bin'), patch.object(doctor,'command_ok',side_effect=lambda args: args[0]=='docker'), patch.object(doctor,'output',return_value=None):
             self.assertFalse(doctor.inspect()['ready'])
 
+    def test_docker_compatibility_wrapper_cannot_report_docker_ready(self):
+        with patch.dict(doctor.os.environ, {'SPOCKIFY_CONTAINER_ENGINE':'docker'}), patch.object(doctor.shutil,'which',return_value='/fixture/bin'), patch.object(doctor,'output',return_value='podman version 5.8.11'):
+            self.assertFalse(doctor.inspect()['ready'])
+
     def test_unresponsive_runtime_is_bounded(self):
         with patch.object(doctor.shutil,'which',return_value='/fixture/bin'), patch.object(doctor.subprocess,'run',side_effect=doctor.subprocess.TimeoutExpired('fixture',8)):
             self.assertFalse(doctor.command_ok(['docker','info']))
