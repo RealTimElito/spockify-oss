@@ -1,5 +1,7 @@
 # Public release engineering
 
+See the [completed 1.1.0 publication record](releases/1.1.0-publication.md) for registry results, installation links and propagation handling.
+
 Ordinary public releases have standing owner authorization. Each release still requires independent automated technical review, CI, licensing and publication-boundary checks, exact package inspection and installation qualification. Automated review is not human security review. Existing platform protections remain authoritative.
 
 ## Workflow identity and one-time setup
@@ -25,7 +27,7 @@ Marketplace officially requires vsce 4.0.0 or later and Node 22 or later. This p
 
 Sources: [Microsoft publishing documentation](https://code.visualstudio.com/api/working-with-extensions/publishing-extension), [Open VSX CLI documentation](https://github.com/eclipse-openvsx/openvsx/blob/main/cli/README.md).
 
-No PAT is required by the intended configuration. If an account-specific limitation is verified, document it before introducing a protected, narrowly scoped fallback. Never put tokens in issues, logs, source or chat.
+Both registry policies were verified through successful OIDC publication of 1.1.0. No long-lived publisher PAT fallback is authorized. Diagnose trust or propagation failures while preserving published artifacts. Never put tokens in issues, logs, source or chat.
 
 ## Candidate and publication
 
