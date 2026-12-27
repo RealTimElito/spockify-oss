@@ -17,6 +17,17 @@ ZIP="${DIST}/spockify-docker-${VERSION}.zip"
 rm -rf "${STAGE}"
 mkdir -p "${STAGE}/postgres-init"
 
+cp "${ROOT}/LICENSE" "${STAGE}/LICENSE"
+cat > "${STAGE}/LICENSE-SCOPE.txt" <<'EOF'
+The repository LICENSE contains the complete MIT notice for the explicitly
+listed original Spockify files. In this kit, top-level run.sh, clean.sh,
+engine.sh, env_config.py, add-model.sh, set-chat-worker.sh, set-code-worker.sh,
+ollama-pull.sh and check-production-secrets.sh originate under docker/;
+docker-compose.yml originates from docker/compose.pull.yml.
+Other files retain their existing terms. This is not a blanket grant for kit
+contents, container images, dependencies, downloaded payloads or model weights.
+No trademark rights are granted. A local kit build is not publication approval.
+EOF
 cp "${ROOT}/docker/compose.pull.yml" "${STAGE}/docker-compose.yml"
 cp "${ROOT}/docker-compose.gpu.yml" "${STAGE}/docker-compose.gpu.yml"
 cp "${ROOT}/docker-compose.gpu.podman.yml" "${STAGE}/docker-compose.gpu.podman.yml"

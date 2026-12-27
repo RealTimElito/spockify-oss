@@ -41,3 +41,5 @@ See [the first-session guide](../../docs/GETTING_STARTED.md) for provider exampl
 ## License
 
 MIT for original Spockify code; retain applicable dependency notices in distributed packages.
+
+One-shot coding exit codes: `0` for a terminal answer (which may still be unverified), `1` for failure or unavailable required input, `2` for blocked/exhausted execution, and `130` for cancellation. A zero exit code alone is not proof that generated code is correct. Piped stdin cannot answer a later question after EOF; rerun interactively when input is required.

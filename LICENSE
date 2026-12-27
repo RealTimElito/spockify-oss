@@ -6,7 +6,15 @@ extensions/spockify-remote-ssh/scripts, scripts/runtime-kit, scripts/editor-acce
 scripts/build-public-candidate.py, scripts/build-public-desktop.py,
 scripts/build-public-runtime.py, scripts/verify-public-release.py,
 scripts/verify-public-registry.py, scripts/publish-public-github.py,
-and the following packages only:
+scripts/doctor.py, scripts/tests, scripts/hf-gguf-shards.sh,
+docker/env_config.py, docker/run.sh, docker/clean.sh, docker/engine.sh,
+docker/add-model.sh, docker/set-chat-worker.sh, docker/set-code-worker.sh,
+docker/ollama-pull.sh, docker/record-image-digests.sh, docker/build-kit.sh,
+docker/check-production-secrets.sh, docker/compose.pull.yml,
+docker/ide/Dockerfile, docker/ide/entrypoint.sh, docker/ide/run.sh,
+docker/ide/extract-appimage.sh, docker/ide/start-spockify-ide.sh, docker-run.sh, docker-compose*.yml,
+docs/GETTING_STARTED.md, docs/LINUX_INSTALLATION.md, docker/README.md,
+docker/ide/README.md, and the following packages only:
 spockify-cli, spockify-codebase, spockify-harness, spockify-harness-host,
 spockify-ide-client, spockify-mcp, spockify-shadow-workspace,
 spockify-harness-adapter-external, and spockify-oss-models.

@@ -4,6 +4,27 @@ import type { ModelTransport } from '@spockify/ide-client';
 import { ToolRegistry, runHarness } from '../src/index';
 import type { HarnessSession } from '../src/types';
 
+test('failed tool diagnostics reach the next model turn with the original call identity', async () => {
+  const registry = new ToolRegistry(); let turns = 0;
+  const diagnostic = JSON.stringify({ schema: 'fail-object.v1', command: 'pytest -q', exit: 'exit 127', stdout_tail: 'pytest: command not found' });
+  registry.register({ name: 'check_fixture', description: 'Check the fixture', mutates: false,
+    parameters: { type: 'object', properties: {} } }, async () => ({ ok: false, error: 'tests_failed', content: diagnostic }));
+  const requests: any[] = [];
+  const transport = { async *streamChatCompletions(req: any) {
+    requests.push(structuredClone(req));
+    if (++turns === 1) yield { content: '', done: true, toolCalls: [{ id: 'failed-check', name: 'check_fixture', arguments: {} }] };
+    else yield { content: 'The test dependency is unavailable.', done: true };
+  } } as unknown as ModelTransport;
+  const session: HarnessSession = { messages: [{ role: 'user', content: 'Check this supplied fixture.' }], tick: 0,
+    readSet: [], toolLog: [], todos: [], cwd: process.cwd(), model: 'synthetic' };
+  for await (const _event of runHarness({ transport, registry, session,
+    policy: { mode: 'agent', yolo: true, maxTurns: 2, codingSpawn: false, repoRepairNudges: false }, continueOnProse: false })) { /* Drain the actual kernel. */ }
+  const feedback = requests[1].messages.find((m: any) => m.role === 'tool');
+  assert.equal(feedback.tool_call_id, 'failed-check');
+  assert.equal(feedback.content, 'ERROR: tests_failed\n' + diagnostic);
+  assert.equal(requests[1].messages.filter((m: any) => m.role === 'tool').length, 1);
+});
+
 test('native nested envelope is rejected before execution and corrected call keeps its own identity', async () => {
   const registry = new ToolRegistry(); let executions = 0, turns = 0;
   registry.register({ name: 'read_file', description: 'Read the requested local file', mutates: false,

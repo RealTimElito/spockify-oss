@@ -4,6 +4,7 @@
 
 - Context compaction preserves complete parallel tool-call/result rounds instead of dropping a sibling result.
 - Tool arguments are validated before execution; delegated coding tasks use the same permission and capability preflight as ordinary tools.
+- Failed tools retain their diagnostic content for corrective feedback. One-shot CLI requests return nonzero for exhaustion, failure, cancellation or unavailable required input.
 - The CLI recognizes generic OpenAI-compatible providers, defaults to loopback for new users, retains intentional saved provider settings, and drains piped output before exiting. `whoami` no longer prints API-key prefixes.
 - Clean source CLI builds install locked dependencies in the required order.
 - Compose treats `.env` as literal data, loads configuration before runtime selection, and honors an explicitly empty model-download list. New network bindings default to loopback.

@@ -43,3 +43,11 @@ The audit does not authorize or disclose private AOF, OpenTest V3, Engineering
 Director, customer-specific implementations, or components with unresolved
 ownership. Paths outside the explicit MIT scope keep their existing terms; absence
 of a declaration must not be interpreted as permission to relicense them.
+
+The 1.1.1 maintenance audit also checked the original installation helper
+history and newly authored diagnostic implementation. The root notice explicitly
+lists the covered helpers, configuration, diagnostic tests and installation
+documentation. No conflicting embedded notices were found in that bounded review.
+The local Compose kit includes the complete notice and a path mapping; this does
+not grant rights to every kit component or qualify Docker image distribution.
+Images, downloaded applications, dependencies and model weights keep their terms.

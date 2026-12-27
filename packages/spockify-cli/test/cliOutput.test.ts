@@ -8,8 +8,9 @@ import { test } from 'node:test';
 
 const entry = path.resolve(__dirname, '../dist/index.js');
 const exitModule = path.resolve(__dirname, '../dist/exit.js');
-async function child(args: string[], env?: NodeJS.ProcessEnv, read = true) {
+async function child(args: string[], env?: NodeJS.ProcessEnv, read = true, onSpawn?: (proc: ReturnType<typeof spawn>) => void) {
   const proc = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  onSpawn?.(proc);
   let stdout = '', stderr = '';
   if (read) proc.stdout.setEncoding('utf8').on('data', data => { stdout += data; });
   else proc.once('exit', () => proc.stdout.resume());
@@ -102,4 +103,30 @@ test('compiled CLI completes read, edit and test through a compatible streaming 
     const finalResults=requests[3].messages.filter((message:any)=>message.role==='tool');
     assert.ok(finalResults.some((message:any)=>message.tool_call_id==='coding-3' && !/"ok":false/.test(message.content)));
   } finally { await new Promise<void>(resolve=>server.close(()=>resolve())); fs.rmSync(temporary,{recursive:true,force:true}); }
+});
+
+for (const outcome of ['exhausted','closed-input','cancelled'] as const) test(`compiled CLI reports ${outcome} as nonzero`, async () => {
+  const temporary=fs.mkdtempSync(path.join(os.tmpdir(),'public-cli-outcome-'));
+  fs.writeFileSync(path.join(temporary,'TASK.md'),'synthetic fixture only');
+  let calls=0;
+  let running: ReturnType<typeof spawn> | undefined;
+  const server=http.createServer((request,response)=>{
+    request.resume();request.on('end',()=>{
+      if(request.url!=='/v1/chat/completions'){response.writeHead(404);response.end('{}');return;}
+      calls++;
+      if(outcome==='cancelled'){setTimeout(()=>running?.kill('SIGINT'),25);return;}
+      const call=outcome==='closed-input'?{name:'ask_user',arguments:JSON.stringify({prompt:'Which fixture?'})}:{name:'read_file',arguments:JSON.stringify({path:'TASK.md'})};
+      response.writeHead(200,{'content-type':'text/event-stream'});
+      response.end('data: '+JSON.stringify({choices:[{index:0,delta:{tool_calls:[{index:0,id:'last-call',type:'function',function:call}]},finish_reason:'tool_calls'}]})+'\n\ndata: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
+    const base=`http://127.0.0.1:${(server.address() as any).port}`;
+    const env={...process.env,XDG_CONFIG_HOME:temporary,SPOCKIFY_HOME:path.join(temporary,'.spockify'),SPOCKIFY_API_KEY:'local-fixture',SPOCKIFY_BASE_URL:base};
+    const result=await child([entry,'agent','Complete the fixture.','--model','release-fixture-model','--think','off','--yolo','--max-turns',outcome==='closed-input'?'3':'1','--cwd',temporary,'--base-url',base],env,true,proc=>{running=proc;});
+    assert.equal(result.code,outcome==='closed-input'?1:outcome==='cancelled'?130:2,result.stderr);
+    assert.equal(calls,1);
+    if(outcome==='closed-input')assert.match(result.stdout+result.stderr,/stdin is closed.*Rerun interactively/);
+  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));fs.rmSync(temporary,{recursive:true,force:true});}
 });

@@ -981,7 +981,7 @@ export async function runAgentTurn(options: {
       }
       const content = result.ok
         ? result.content
-        : `ERROR: ${result.error || result.content}`;
+        : `ERROR: ${result.error || result.content}${result.error && result.content && result.content !== result.error ? `\n${result.content}` : ''}`;
       // Equivalent successful reads may use either alias and different range
       // arguments while returning the same bytes. Count the delivered file
       // content, not the spelling of an otherwise redundant read request.
