@@ -1,0 +1,21 @@
+name: Installation or first-use problem
+description: Report installation, runtime, provider connection or upgrade problems.
+title: "[Installation] "
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command and observed failure
+      description: Include version, install channel, exact command and sanitized error. Remove credentials, private paths, addresses and prompts.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Inspected doctor report
+      description: Run make doctor-report (GPU=1 only if GPU diagnostics are appropriate). Inspect the generated JSON before attaching it. Do not attach .env, raw runtime inventories, tokens, keys or prompts. The report uploads nothing automatically.
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result and scope
+      description: State whether this is CPU-only, local NVIDIA or remote inference, and whether a previous version worked. Note any already-running installation; do not stop unrelated services.

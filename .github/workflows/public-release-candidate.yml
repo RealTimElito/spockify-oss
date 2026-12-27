@@ -64,7 +64,7 @@ jobs:
           path: ${{ runner.temp }}/desktop-acceptance.json
           if-no-files-found: error
       - name: Test release gates
-        run: python3 -m unittest discover -s scripts/tests -p 'test_public_release.py'
+        run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
       - uses: actions/upload-artifact@v4
         with:
           name: public-release-candidate

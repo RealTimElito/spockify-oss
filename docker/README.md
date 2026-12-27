@@ -1,3 +1,7 @@
+# Current installation guidance
+
+Use [Linux installation and diagnostics](../docs/LINUX_INSTALLATION.md) for the maintained first-run workflow, qualification matrix, safe cleanup and support report. Historical examples below may describe optional configurations; no native Fedora GPU qualification is implied.
+
 # Self-host Spockify with Docker
 
 This is the **supported way** to run Spockify chat (Open WebUI + router + LiteLLM +

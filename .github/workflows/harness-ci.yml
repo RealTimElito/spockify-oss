@@ -8,6 +8,25 @@ name: Harness CI
 permissions:
   contents: read
 jobs:
+  installation-fedora:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container:
+      image: registry.fedoraproject.org/fedora@sha256:de59e30a876532afe5ebf24abdab5c92e11340bf5a902192abf5584b1c4ebf6b
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install userspace test prerequisites
+      run: dnf -y install python3 make curl podman-compose
+    - name: Test installation logic without host devices or services
+      env:
+        PYTHONDONTWRITEBYTECODE: '1'
+      run: |
+        python3 -m unittest discover -s scripts/tests -p 'test_installation.py'
+        python3 -m unittest discover -s scripts/tests -p 'test_doctor.py'
+        podman-compose -f docker-compose.yml -f docker-compose.podman.yml config >/dev/null
+        podman-compose -f docker-compose.yml -f docker-compose.podman.yml -f docker-compose.gpu.podman.yml config >/dev/null
+        bash -n docker/run.sh docker/clean.sh docker/engine.sh
+        make -n demo-gpu
   public-site:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
@@ -216,7 +235,7 @@ jobs:
           node-version: "22"
       - name: Release gate tests and launcher syntax
         run: |
-          python3 -m unittest discover -s scripts/tests -p test_public_release.py
+          python3 -m unittest discover -s scripts/tests -p 'test_*.py'
           bash -n docker/run.sh
       - name: Build extension dependency graph
         run: |

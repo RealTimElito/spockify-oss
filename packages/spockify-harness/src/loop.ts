@@ -159,7 +159,7 @@ function systemPrompt(
     : names.length ? 'Mode: BUILD/AGENT. Work within the offered capabilities.'
       : 'Mode: ANALYSIS (no tools). Produce the requested answer from the supplied context.';
   const toolProtocol = !names.length ? '' : nativeTools
-    ? 'Use the supplied native tool schemas. Do not invent tool names or arguments.'
+    ? 'Use the supplied native tool schemas. The function arguments must be the parameter object itself, without an extra name/arguments envelope. Do not invent tool names or arguments.'
     : `Native tool calls are unavailable. Emit tool requests as JSON in a fenced block labelled tool. Each JSON object must have a name from the offered tools and arguments matching its schema.\nAvailable tool schemas:\n${JSON.stringify(offeredTools)}`;
   return applyAttachedSkills(
     `You are Spockify — an OpenCode-shaped coding agent in the user's terminal.
@@ -197,7 +197,7 @@ function toApiMessages(messages: AgentMessage[], nativeTools = true) {
       };
     }
     if (m.role === 'assistant' && m.toolCalls?.length) {
-      if (!nativeTools) return { role: 'assistant' as const, content: /```tool\b/.test(m.content || '') ? m.content : [m.content || '', ...m.toolCalls.map(c => '```tool\n' + JSON.stringify({ name: c.name, arguments: c.arguments ?? {} }) + '\n```')].filter(Boolean).join('\n') };
+      if (!nativeTools) return { role: 'assistant' as const, content: /```tool\b/.test(m.content || '') ? m.content : [m.content || '', ...m.toolCalls.map(c => '```tool\n' + JSON.stringify({ name: c.name, arguments: c.arguments === undefined ? {} : c.arguments }) + '\n```')].filter(Boolean).join('\n') };
       return {
         role: 'assistant' as const,
         content: m.content || null,
@@ -206,7 +206,7 @@ function toApiMessages(messages: AgentMessage[], nativeTools = true) {
           type: 'function' as const,
           function: {
             name: c.name,
-            arguments: JSON.stringify(c.arguments ?? {}),
+            arguments: JSON.stringify(c.arguments === undefined ? {} : c.arguments),
           },
         })),
       };
@@ -357,11 +357,9 @@ export function parseToolFences(text: string): ToolCallRequest[] {
       };
       const name = parsed.name || parsed.tool;
       if (!name || typeof name !== 'string') continue;
-      const argsRaw = parsed.arguments ?? parsed.args ?? {};
-      const args =
-        argsRaw && typeof argsRaw === 'object' && !Array.isArray(argsRaw)
-          ? (argsRaw as Record<string, unknown>)
-          : {};
+      const argsRaw = Object.prototype.hasOwnProperty.call(parsed, 'arguments') ? parsed.arguments
+        : Object.prototype.hasOwnProperty.call(parsed, 'args') ? parsed.args : {};
+      const args = argsRaw as Record<string, unknown>;
       out.push({ id: parsed.id || newId(), name, arguments: args });
     } catch {
       /* ignore */
@@ -745,14 +743,12 @@ export async function runAgentTurn(options: {
               name: tc.name || '',
               argumentsRaw:
                 tc.argumentsRaw ||
-                (tc.arguments && Object.keys(tc.arguments).length
-                  ? JSON.stringify(tc.arguments)
-                  : ''),
+                (tc.arguments !== undefined ? JSON.stringify(tc.arguments) : ''),
             });
           }
         }
         if (
-          allowCodingSpawn && offeredNames.has('task') &&
+          allowCodingSpawn && offeredNames.has('task') && !acc.size &&
           !spawnRoundUsed &&
           spawnMarkerComplete(text)
         ) {
@@ -803,7 +799,7 @@ export async function runAgentTurn(options: {
     }
 
     if (
-      allowCodingSpawn && offeredNames.has('task') &&
+      allowCodingSpawn && offeredNames.has('task') && !toolCalls.length &&
       !spawnRoundUsed &&
       !spawnBreak &&
       spawnMarkerComplete(text)
@@ -812,7 +808,7 @@ export async function runAgentTurn(options: {
       if (specs.length) spawnBreak = specs;
     }
 
-    if (allowCodingSpawn && offeredNames.has('task') && !spawnRoundUsed && spawnBreak?.length) {
+    if (allowCodingSpawn && offeredNames.has('task') && !toolCalls.length && !spawnRoundUsed && spawnBreak?.length) {
       const notes = stripSpawnCoding(text);
       if (notes) messages.push({ role: 'assistant', content: notes });
       const digest = await runCodingChildren({
@@ -831,62 +827,6 @@ export async function runAgentTurn(options: {
         content: mergeDigestUserMessage(digest, notes),
       });
       continue;
-    }
-
-    const taskSpecs =
-      allowCodingSpawn && !spawnRoundUsed
-        ? specsFromTaskCalls(toolCalls.filter((call) => offeredNames.has(call.name)))
-        : [];
-    const otherCalls = toolCalls.filter((c) => c.name !== 'task' || !offeredNames.has('task'));
-    const spawnedThisTurn = taskSpecs.length > 0;
-
-    if (spawnedThisTurn) {
-      const notes = stripSpawnCoding(text);
-      messages.push({
-        role: 'assistant',
-        content: notes,
-        toolCalls,
-      });
-      const digest = await runCodingChildren({
-        specs: taskSpecs,
-        transport,
-        registry,
-        model,
-        cwd,
-        yolo,
-        signal,
-        onEvent,
-      });
-      spawnRoundUsed = true;
-      const taskCalls = toolCalls.filter((c) => c.name === 'task');
-      for (const call of taskCalls) {
-        emit(onEvent, {
-          type: 'toolStart',
-          id: call.id,
-          name: call.name,
-          arguments: call.arguments,
-        });
-        emit(onEvent, {
-          type: 'toolResult',
-          id: call.id,
-          name: call.name,
-          ok: true,
-          content: digest,
-        });
-        messages.push({
-          role: 'tool',
-          name: call.name,
-          toolCallId: call.id,
-          content: digest,
-        });
-      }
-      if (!otherCalls.length) continue;
-      toolCalls.length = 0;
-      toolCalls.push(...otherCalls);
-      text = notes;
-    } else {
-      toolCalls.length = 0;
-      toolCalls.push(...otherCalls);
     }
 
     if (!toolCalls.length) {
@@ -962,13 +902,53 @@ export async function runAgentTurn(options: {
         });
         continue;
       }
-      emit(onEvent, {
+      const argumentError = registry.argumentError(call.name, call.arguments);
+      if (argumentError) {
+        emit(onEvent, { type: 'toolResult', id: call.id, name: call.name,
+          ok: false, content: '', error: argumentError });
+        messages.push({ role: 'tool', name: call.name, toolCallId: call.id,
+          content: `ERROR: ${argumentError}` });
+        continue;
+      }
+      if (call.name !== 'task') emit(onEvent, {
         type: 'toolStart',
         id: call.id,
         name: call.name,
         arguments: call.arguments,
       });
       accepted.push(call);
+    }
+
+    // Native task calls share the ordinary preflight and assistant tool round.
+    // Only selected calls may start/spawn; rejected or capped calls retain IDs.
+    const selectedTasks: Array<{ call: ToolCallRequest; spec: CodingSpawnSpec }> = [];
+    for (const call of accepted.filter(call => call.name === 'task')) {
+      let error: string | null = null;
+      const spec = specsFromTaskCalls([call], 1)[0];
+      if (!allowCodingSpawn || spawnRoundUsed) error = 'Coding spawn round unavailable';
+      else if (!spec) error = 'Invalid task arguments: supply a supported kind and a nonempty string goal';
+      else if (selectedTasks.length >= codingSpawnCap()) error = 'Coding spawn cap reached';
+      else if (registry.isMutating('task') && !yolo && confirm && !permissions.allows('task', call.arguments)) {
+        if (!await confirm('task', call.arguments)) error = 'User denied tool';
+        else permissions.remember('task', call.arguments);
+      }
+      if (signal?.aborted) error = 'Coding spawn cancelled';
+      if (error) {
+        emit(onEvent, { type: 'toolResult', id: call.id, name: call.name, ok: false, content: '', error });
+        messages.push({ role: 'tool', name: call.name, toolCallId: call.id, content: `ERROR: ${error}` });
+      } else if (spec) selectedTasks.push({ call, spec });
+    }
+    if (selectedTasks.length) {
+      for (const { call } of selectedTasks) emit(onEvent, {
+        type: 'toolStart', id: call.id, name: call.name, arguments: call.arguments,
+      });
+      const digest = await runCodingChildren({ specs: selectedTasks.map(item => item.spec),
+        transport, registry, model, cwd, yolo, signal, onEvent });
+      spawnRoundUsed = true;
+      for (const { call } of selectedTasks) {
+        emit(onEvent, { type: 'toolResult', id: call.id, name: call.name, ok: true, content: digest });
+        messages.push({ role: 'tool', name: call.name, toolCallId: call.id, content: digest });
+      }
     }
 
     const ctx = {
@@ -988,7 +968,7 @@ export async function runAgentTurn(options: {
       verifierLedger: ledger,
     };
 
-    const outcomes = await runToolsParallel(accepted, registry, ctx, {
+    const outcomes = await runToolsParallel(accepted.filter(call => call.name !== 'task'), registry, ctx, {
       parallel: parallelTools,
     });
 

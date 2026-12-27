@@ -168,3 +168,6 @@ snapshots/leap-20260916/fixtures/
 snapshots/leap-20260916/CANARY-*.txt
 snapshots/leap-20260916/loop48-heartbeat.log
 .tools/
+
+# User-inspected local support reports
+.spockify/reports/

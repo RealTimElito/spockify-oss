@@ -62,7 +62,7 @@ services:
     restart: "no"
     environment:
       OLLAMA_HOST: http://ollama:11434
-      OLLAMA_PULL_MODELS: ${OLLAMA_PULL_MODELS:-llama3.2:3b llama3.1:8b codestral}
+      OLLAMA_PULL_MODELS: ${OLLAMA_PULL_MODELS-llama3.2:3b llama3.1:8b codestral}
     volumes:
       - ${OLLAMA_PULL_SCRIPT:-./ollama-pull.sh}:/ollama-pull.sh:ro,z
       - ${OLLAMA_MODELFILES:-./modelfiles}:/modelfiles:ro,z
@@ -83,7 +83,7 @@ services:
     volumes:
       - ${LITELLM_CONFIG:-./litellm.yaml}:/app/config.yaml:ro,z
     ports:
-      - "${SPOCKIFY_API_BIND:-0.0.0.0}:${SPOCKIFY_API_PORT:-4000}:4000"
+      - "${SPOCKIFY_API_BIND:-127.0.0.1}:${SPOCKIFY_API_PORT:-4000}:4000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -129,7 +129,7 @@ services:
       - ${ORCHESTRATOR_PROMPT:-./orchestrator-prompt.md}:/config/orchestrator-prompt.md:ro,z
       - ${ROUTING_RULES:-./routing-rules.json}:/config/routing-rules.json:ro,z
     ports:
-      - "${SPOCKIFY_ROUTER_BIND:-0.0.0.0}:${SPOCKIFY_ROUTER_PORT:-4100}:4100"
+      - "${SPOCKIFY_ROUTER_BIND:-127.0.0.1}:${SPOCKIFY_ROUTER_PORT:-4100}:4100"
     depends_on:
       litellm:
         condition: service_started
@@ -183,7 +183,7 @@ services:
     volumes:
       - ${STORAGE_ROOT:-./data/spockify}/openwebui:/app/backend/data:z
     ports:
-      - "${SPOCKIFY_CHAT_PORT:-3080}:8080"
+      - "${SPOCKIFY_CHAT_BIND:-127.0.0.1}:${SPOCKIFY_CHAT_PORT:-3080}:8080"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 15s

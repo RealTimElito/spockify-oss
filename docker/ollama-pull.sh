@@ -7,7 +7,7 @@ set -eu
 # Opt-in: gemma4:12b (quality, ~8 GiB), devstral-small-2 (~15 GiB Q4; 16 GiB VRAM).
 # Huge opt-in (not default): devstral-2 (~75 GiB; GPUHost/121 GiB class).
 # Llama 3.2 has no 8B; we pull 3.1 8B and alias it as llama3.2:8b.
-MODELS="${OLLAMA_PULL_MODELS:-llama3.2:3b llama3.1:8b codestral}"
+MODELS="${OLLAMA_PULL_MODELS-llama3.2:3b llama3.1:8b codestral}"
 
 if [ -z "${MODELS}" ]; then
   echo "OLLAMA_PULL_MODELS is empty — skipping pulls."

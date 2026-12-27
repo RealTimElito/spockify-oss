@@ -49,10 +49,8 @@ source "${ROOT}/scripts/storage-defaults.sh"
 # Compose add-model sets HF_GGUF_COMPOSE=1 so shards use the compose volume
 # (.env STORAGE_ROOT). GPUHost keeps storage-defaults (spark.env / PVC host path).
 if [[ "${HF_GGUF_COMPOSE:-0}" == 1 && -f "${ROOT}/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "${ROOT}/.env"
-  set +a
+  assignments="$(python3 "${ROOT}/docker/env_config.py" "${ROOT}/.env")" || exit 1
+  eval "${assignments}"
 fi
 if [[ "${_keep_storage}" -eq 1 ]]; then STORAGE_ROOT="${_caller_storage}"; fi
 if [[ "${_keep_listing}" -eq 1 ]]; then HF_GGUF_LISTING="${_caller_listing}"; fi

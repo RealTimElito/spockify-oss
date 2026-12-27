@@ -125,10 +125,13 @@ export function specsFromTaskCalls(
 ): CodingSpawnSpec[] {
   const out: CodingSpawnSpec[] = [];
   for (const c of calls) {
-    if (c.name !== 'task') continue;
+    if (c.name !== 'task' || !c.arguments || typeof c.arguments !== 'object' || Array.isArray(c.arguments)) continue;
+    if (typeof c.arguments.kind !== 'string' ||
+        (c.arguments.prompt !== undefined && typeof c.arguments.prompt !== 'string') ||
+        (c.arguments.command !== undefined && typeof c.arguments.command !== 'string')) continue;
     const kind = asKind(c.arguments.kind);
     if (!kind) continue;
-    const prompt = String(c.arguments.prompt || c.arguments.command || '').trim();
+    const prompt = ((c.arguments.prompt || c.arguments.command || '') as string).trim();
     const command =
       typeof c.arguments.command === 'string' ? c.arguments.command : undefined;
     const spec: CodingSpawnSpec = { kind, prompt, command };
@@ -166,10 +169,13 @@ export function formatDoneDigest(input: DoneDigestInput, maxChars = 4000): strin
     if (m.role === 'assistant') {
       if (m.content.trim()) findings = m.content.trim();
       for (const c of m.toolCalls || []) {
-        const p = c.arguments.path || c.arguments.file;
+        // Rejected calls retain their original JSON arguments in history.
+        const args = c.arguments;
+        if (!args || typeof args !== 'object' || Array.isArray(args)) continue;
+        const p = args.path || args.file;
         if (typeof p === 'string' && p.trim()) paths.add(p.trim());
         if (c.name === 'shell' || c.name === 'bash') {
-          const cmd = String(c.arguments.command || '').trim();
+          const cmd = String(args.command || '').trim();
           if (cmd) commands.push(cmd);
         }
       }

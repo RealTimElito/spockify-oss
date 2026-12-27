@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { exitAfterOutput } from './exit';
 import path from 'node:path';
 import { deviceLogin } from './auth';
 import {
@@ -13,7 +14,6 @@ import {
 import {
   discoverBaseUrl,
   fetchStackModels,
-  resolveBaseUrlWithCreds,
 } from './discover';
 import { runRepl } from './repl';
 import { runTui } from './tui';
@@ -37,7 +37,7 @@ import {
 } from './thinking';
 
 function printHelp(): void {
-  console.log(`Spockify CLI — Claude Code–style coding agent
+  console.log(`Spockify CLI — local-first coding agent
 
 Usage:
   spockify                  Interactive agent REPL
@@ -89,19 +89,17 @@ Options:
   --yolo           Auto-approve mutating tools (80-turn horizon)
   --max-turns <n>  Agent loop budget (default 48; yolo 80; max 80; or SPOCKIFY_MAX_TURNS)
   --cwd <path>     Workspace root (default: .)
-  --base-url <url> Spockify host (auto: WEBUI_URL → local → ${DEFAULT_BASE_URL})
-  --api-key <key>  LiteLLM key (else device login / SPOCKIFY_API_KEY / LITELLM_MASTER_KEY)
+  --base-url <url> Spockify host (auto: SPOCKIFY_BASE_URL → WEBUI_URL → saved host → local → ${DEFAULT_BASE_URL})
+  --api-key <key>  Provider key (prefer SPOCKIFY_API_KEY; device login is for Open WebUI)
   --no-open        Don't open browser on login
   --dry-run        Lab/bench: validate only (no heavy runs)
 
-Lab twin:
-  export SPOCKIFY_LAB_HOST=<twin-ip>   # probes :30080 / :30400
-  # or: SPOCKIFY_BASE_URL=http://<twin>:30400
-  spockify lab                          # lab mode REPL (live round progress)
-  spockify lab models
-  spockify lab "add tests for foo" --orch lab-orchestrator --exec lab-executor
-  spockify bench dry-run
-  spockify bench swe --subset lite --slice 0:1 --model gpt-oss-20b
+Local compatible provider:
+  export SPOCKIFY_BASE_URL=http://127.0.0.1:11434
+  export SPOCKIFY_API_KEY=local-only   # placeholder only for a server without auth
+  spockify models
+  spockify --model <installed-model-id> --ask "Explain this repository"
+  # Use your real provider key when authentication is enabled.
 
 Auth:
   spockify login   Visit the link, enter the code, Approve (mints a virtual key)
@@ -156,8 +154,7 @@ async function resolveSessionBaseUrl(
 ): Promise<string> {
   const explicit =
     typeof flags['base-url'] === 'string' ? flags['base-url'] : undefined;
-  const discovered = await discoverBaseUrl(explicit);
-  return resolveBaseUrlWithCreds(discovered, loadCredentials());
+  return discoverBaseUrl(explicit, loadCredentials()?.baseUrl);
 }
 
 async function ensureApiKey(
@@ -273,12 +270,12 @@ async function main(): Promise<void> {
       console.log(`Logged in via device credentials`);
       console.log(`  base:  ${creds.baseUrl}`);
       console.log(`  user:  ${creds.user?.email || creds.user?.name || '(unknown)'}`);
-      console.log(`  key:   ${creds.accessToken.slice(0, 8)}…`);
+      console.log(`  key:   [redacted]`);
       console.log(`  since: ${creds.updatedAt}`);
     } else if (envKey) {
-      console.log(`Using SPOCKIFY_API_KEY (${envKey.slice(0, 8)}…)`);
+      console.log(`Using SPOCKIFY_API_KEY [redacted]`);
     } else if (master) {
-      console.log(`Using LITELLM_MASTER_KEY (${master.slice(0, 8)}…)`);
+      console.log(`LITELLM_MASTER_KEY is configured [redacted]; usable only for allowed local destinations`);
     } else {
       console.log('Not logged in. Run: spockify login');
       process.exitCode = 1;
@@ -550,9 +547,9 @@ main()
     // another Ctrl+C after the REPL has already quit.
     process.stdin.pause();
     process.stdin.unref?.();
-    process.exit(typeof process.exitCode === 'number' ? process.exitCode : 0);
+    return exitAfterOutput(typeof process.exitCode === 'number' ? process.exitCode : 0);
   })
   .catch((err) => {
     console.error(err instanceof Error ? err.message : err);
-    process.exit(1);
+    return exitAfterOutput(1);
   });

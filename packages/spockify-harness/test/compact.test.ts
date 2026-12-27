@@ -5,6 +5,48 @@ import { compactThread, estimateMessageTokens } from '../src/compactMessages';
 import { applyTodoWrite } from '../src/todos';
 import type { AgentMessage } from '../src/types';
 
+it('retains the entire parallel tool round when the recent tail starts inside its results', () => {
+  const messages: AgentMessage[] = [
+    { role: 'system', content: 'system' },
+    { role: 'user', content: 'Fix the supplied task' },
+    { role: 'assistant', content: 'old context '.repeat(2000) },
+    { role: 'assistant', content: '', toolCalls: [
+      { id: 'read-task', name: 'read_file', arguments: { path: 'TASK.md' } },
+      { id: 'read-source', name: 'read_file', arguments: { path: 'app.py' } },
+    ] },
+    { role: 'tool', name: 'read_file', toolCallId: 'read-task', content: 'TASK_SENTINEL' },
+    { role: 'tool', name: 'read_file', toolCallId: 'read-source', content: 'SOURCE_SENTINEL' },
+    { role: 'assistant', content: 'Ready to edit.' },
+  ];
+  const before = structuredClone(messages);
+  for (const keepRecent of [2, 3, 4]) {
+    const packed = compactThread(messages, { maxTokens: 200, keepRecent });
+    assert.equal(packed.compacted, true);
+    assert.deepEqual(packed.messages.filter(message => message.role === 'tool').map(message => message.toolCallId),
+      ['read-task', 'read-source']);
+    assert.deepEqual(packed.messages.find(message => message.toolCalls)?.toolCalls, messages[3].toolCalls);
+    assert.deepEqual(messages, before);
+    const resumed = JSON.parse(JSON.stringify(packed.messages)) as AgentMessage[];
+    resumed.push({ role: 'assistant', content: 'new context '.repeat(1000) });
+    const again = compactThread(resumed, { maxTokens: 200, keepRecent: 3 });
+    assert.deepEqual(again.messages.filter(message => message.role === 'tool').map(message => message.toolCallId),
+      ['read-task', 'read-source']);
+  }
+});
+
+it('summarizes an old tool round as a whole without borrowing a result from a later round', () => {
+  const messages: AgentMessage[] = [
+    { role: 'user', content: 'Task' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'old', name: 'read_file', arguments: { path: 'old.txt' } }] },
+    { role: 'tool', name: 'read_file', toolCallId: 'old', content: 'old '.repeat(4000) },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'new', name: 'read_file', arguments: { path: 'new.txt' } }] },
+    { role: 'tool', name: 'read_file', toolCallId: 'new', content: 'new result' },
+  ];
+  const packed = compactThread(messages, { maxTokens: 100, keepRecent: 1 });
+  assert.deepEqual(packed.messages.filter(message => message.toolCalls).flatMap(message => message.toolCalls!.map(call => call.id)), ['new']);
+  assert.deepEqual(packed.messages.filter(message => message.role === 'tool').map(message => message.toolCallId), ['new']);
+});
+
 describe('compactThread', () => {
   it('keeps the task and the latest user instruction', () => {
     const blob = 'x'.repeat(20_000);

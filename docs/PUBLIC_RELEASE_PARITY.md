@@ -1,3 +1,5 @@
+> Historical candidate record from 2026-12-26. The accepted 1.1.0 release subsequently completed qualification/publication; see [release process](PUBLIC_RELEASE.md). Statements below describe that earlier audit, not current release status.
+
 # Public 1.1.0 candidate audit
 
 Audit date: 2026-12-26. Public baseline: `96023c10e663dc69c02b1976b24d97ef73a64284`. Latest observed GitHub desktop release: `ide-1.0.21`. Both registries report 1.0.21, under different existing publishers. No open public PRs were present at initial inspection.

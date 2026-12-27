@@ -1,35 +1,33 @@
-# Spockify 1.1.0
+# Spockify 1.1.1
 
-## Changes
+## Reliability repairs
 
-- Desktop upgrades refresh bundled extension metadata on the first launch, even when the underlying Code OSS version is unchanged.
-- Stock VS Code activation registers Tab completions through the stable API, preserving automatic suggestions and allowing Composer startup.
-- Optional terminal capture proposals no longer interrupt activation when unavailable in stable editors. Terminal selection/output context is available only when the editor permits those APIs. Older editors without shell-integration APIs use the existing remote filesystem bridge for terminal commands.
-- Verified first-party coding packages include complete MIT notices; third-party terms are retained and inventoried.
-- CLI context estimates include tool-call arguments and display remaining planning capacity.
-- Generated Harness instructions reflect the tools actually offered on each turn, including restricted or empty tool sets and text-only tool protocols.
-- Repeated context compaction preserves the original task after session serialization, alongside the latest instruction and retained tool result.
-- `SPOCKIFY_CONTEXT_WINDOW` configures the CLI planning window, with a 4,096-token reply reserve. It does not configure the model server's context window.
-- Extension help, setup, downloads and issue links point to the canonical public repository.
-- GPU recovery reports SELinux device denials without silently changing persistent host policy.
-- Release candidates build from committed public inputs. Publication requires independent automated technical review, passing CI and approval of exact artifact digests.
+- Context compaction preserves complete parallel tool-call/result rounds instead of dropping a sibling result.
+- Tool arguments are validated before execution; delegated coding tasks use the same permission and capability preflight as ordinary tools.
+- The CLI recognizes generic OpenAI-compatible providers, defaults to loopback for new users, retains intentional saved provider settings, and drains piped output before exiting. `whoami` no longer prints API-key prefixes.
+- Clean source CLI builds install locked dependencies in the required order.
+- Compose treats `.env` as literal data, loads configuration before runtime selection, and honors an explicitly empty model-download list. New network bindings default to loopback.
+- Podman uses its own GPU overlay; forced device mode and non-start commands avoid unnecessary CDI probe containers. Health checks have bounded requests, and GPU verification targets the selected Compose service.
+- Cleanup retains unrelated containers and refuses automatic deletion of custom/symlinked storage. Startup does not change host SELinux policy, recursively relabel storage or regenerate system CDI files.
+- `make doctor`, `make doctor-gpu` and `make doctor-report` provide read-only checks and inspected, sanitized support reports. See [Linux installation](LINUX_INSTALLATION.md) for precise qualification labels.
+- Registry publication waits for package/listing visibility and supports upload-free verification-only recovery for one channel.
 
-## Compatibility and upgrade
+## Install and upgrade
 
-Node.js 22 builds the portable packages; the pinned Code OSS desktop build requires Node.js 24.18.0. The extension's existing VS Code engine requirement remains `^1.85.0`. Isolated native acceptance passed on VS Code 1.85.2 and 1.151.1, and the standalone Code OSS 1.129.1 desktop on Ubuntu 25.10 x86_64. The desktop reports its upstream editor version; the distribution and bundled extension are 1.1.0.
+Use `GiggleByteAB.spockify` on [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=GiggleByteAB.spockify) or `spockify.spockify` on [Open VSX](https://open-vsx.org/extension/spockify/spockify). Preserve the same identity when upgrading; settings keys and credential storage are unchanged. Offline users should select the corresponding VSIX from the GitHub release. Reload the editor after updating.
 
-Keep the original registry identity when upgrading: `GiggleByteAB.spockify` on VS Code Marketplace and `spockify.spockify` on Open VSX. Settings keys are unchanged. The packages differ in publisher metadata; their runtime payload must otherwise match.
+See [getting started](GETTING_STARTED.md) for provider configuration, first coding assignment, CLI source build, uninstall and rollback. Existing compatible remote inference requires no local GPU or Compose stack. Provider/model catalog success is not a model-quality or tool-calling guarantee.
 
-The portable extension uses the existing flat codebase index fallback without native LanceDB. The CLI package's internal version remains 0.1.0; the distribution release is 1.1.0.
+The extension engine requirement remains `^1.85.0`. Portable packages are built with Node.js 22; the pinned Code OSS desktop build uses Node.js 24.18.0. The CLI's internal package version remains 0.1.0; this coordinated distribution version is 1.1.1. Desktop application metadata reports both upstream editor and distribution versions.
 
-Remote SSH requires an operator-configured matching Code OSS server URL. This release does not provide a public remote-server bundle and refuses an incompatible automatic download.
+Linux downloads include the AppImage, Debian package, registry-specific VSIX files, CLI archive, checksums, SBOM and AppImage runtime source/relink kit. Install the Debian package with `sudo apt install ./Spockify-IDE_1.1.1_amd64.deb`; remove it with `sudo apt remove spockify-ide`, retaining user profiles if desired. The AppImage retains Electron sandboxing and requires compatible host support. First-party MIT and applicable third-party notices remain included; separately licensed libraries retain their source/replacement documentation.
 
-The upstream Copilot agent host is excluded because its API library does not establish redistribution rights for this application. Spockify's own coding extension and harness remain available. The separately licensed jschardet library includes complete preferred sources and a tested replacement route in `LGPL-LIBRARY-REPLACEMENT.md` within the desktop package.
+## Qualification and limitations
 
-Linux downloads include the AppImage, Debian package, both registry-specific VSIX files, CLI archive, checksums, CycloneDX SBOM and AppImage runtime source/relink kit. Install the Debian package with `sudo apt install ./Spockify-IDE_1.1.0_amd64.deb`; remove it with `sudo apt remove spockify-ide`. Keep your user profile to preserve settings. The AppImage retains Electron sandboxing and requires a host that supports it; it does not silently disable operating-system protections.
+The Fedora 44 original incident is awaiting reporter evidence. Independent userspace and simulated-runtime tests establish specific source repairs, not native SELinux, rootless GPU, CUDA or hardware qualification. No shared production/GPU environment was used. Complete Compose startup and real model performance remain separately qualified concerns.
 
-## Known limitations
+CLI context remaining is a planning estimate, not model-server capacity. Cancellation can leave completed edits; inspect the diff before retrying. Session recovery depends on the client and saved state; no general cross-client resume guarantee is made. Remote SSH still needs an operator-configured matching Code OSS server URL. The portable extension uses the existing flat index fallback without native LanceDB.
 
-Native tests cover installation, activation, upgrade settings, completion acceptance through the editor command, workspace reopening, cancellation and controlled provider-error recovery. Provider tests use a loopback fixture, not a model-quality benchmark or physical-keypress test. AppImage acceptance covers FUSE-mounted and extracted execution on Ubuntu 25.10; other hosts still need compatible sandbox and FUSE support. Native Fedora 44 GPU behavior remains unverified, and the original `make demo-gpu` failure cause is unresolved. The improved diagnostics are not a claim that the original failure is fixed.
+The experimental GUI container requires an explicitly approved AppImage checksum and existing display authorization; Fedora/ARM64 display operation remains unqualified. The protected live website is deployed separately; repository website updates do not imply deployment. Accepted 1.1.0 artifacts and publications are unchanged.
 
-Release qualification signatures are GitHub artifact attestations with a custom publication-qualification predicate, not build-provenance claims. Verification instructions are in `docs/PUBLIC_RELEASE.md`. Registry publication is verified independently for each channel.
+Exact source identity, artifact checksums, native install/upgrade acceptance and registry receipts are retained in the release qualification and publication records. Tests using loopback providers demonstrate client behavior, not real-model quality. Publication requires independent review and all existing release gates.

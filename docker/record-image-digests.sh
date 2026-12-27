@@ -37,7 +37,17 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1; then
+# Load .env so already-set refs win as inspect targets.
+if [[ -f "${ROOT}/.env" ]]; then
+  assignments="$(python3 "${ROOT}/docker/env_config.py" "${ROOT}/.env")" || exit 1
+  eval "${assignments}"
+fi
+
+
+if [[ -n "${SPOCKIFY_CONTAINER_ENGINE:-}" ]]; then
+  case "${SPOCKIFY_CONTAINER_ENGINE}" in docker|podman) RUNTIME="${SPOCKIFY_CONTAINER_ENGINE}" ;; *) echo "Invalid container engine selection" >&2; exit 1 ;; esac
+  "${RUNTIME}" info >/dev/null 2>&1 || { echo "Selected runtime is unavailable" >&2; exit 1; }
+elif command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1; then
   RUNTIME=podman
 elif command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   RUNTIME=docker
@@ -57,30 +67,21 @@ digest_of() {
     printf '%s\n' "${repo}"
     return 0
   fi
-  # Local/built images often have no RepoDigest. Pin by image id.
-  if [[ "${id}" == sha256:* ]]; then
-    printf '%s@%s\n' "${ref%%@*}" "${id}"
-    return 0
-  fi
+  # An image config ID is not a distributable registry manifest digest.
   return 1
 }
 
+FAILED=0
 emit() {
   local name="$1" fallback="$2" pinned
   if pinned="$(digest_of "${fallback}")"; then
     printf '%s=%s\n' "${name}" "${pinned}"
   else
-    printf '# %s unset — image %s is not on this host. Pull it, then re-run.\n' "${name}" "${fallback}"
+    FAILED=1
+    printf '# %s unset — image %s has no verified local RepoDigest. Pull its registry reference, then re-run.\n' "${name}" "${fallback}"
   fi
 }
 
-# Load .env so already-set refs win as inspect targets.
-if [[ -f "${ROOT}/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1091
-  source "${ROOT}/.env"
-  set +a
-fi
 
 OUT="$(mktemp)"
 {
@@ -108,3 +109,5 @@ if [[ -n "${WRITE}" ]]; then
   echo "wrote ${WRITE}" >&2
 fi
 rm -f "${OUT}"
+
+exit "${FAILED}"

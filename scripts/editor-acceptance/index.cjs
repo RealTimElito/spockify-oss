@@ -10,7 +10,7 @@ exports.run = async () => {
   const id = process.env.SPOCKIFY_EXTENSION_ID || 'GiggleByteAB.spockify';
   const extension = vscode.extensions.getExtension(id);
   assert.ok(extension, 'Installed extension found');
-  assert.equal(extension.packageJSON.version, process.env.SPOCKIFY_RELEASE_VERSION || '1.1.0');
+  assert.equal(extension.packageJSON.version, process.env.SPOCKIFY_RELEASE_VERSION || require('../../extensions/spockify/package.json').version);
   await extension.activate();
   const commands = await vscode.commands.getCommands(true);
   for (const command of ['spockify.chat', 'spockify.inlineEdit', 'spockify.composer', 'spockify.agent.cancel',

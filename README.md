@@ -10,6 +10,16 @@ Spockify is a local-first AI software development environment with a desktop IDE
 
 [Get started](#get-started) · [Website](https://spockify.eu/) · [Public source](https://github.com/RealTimElito/spockify-oss) · [Security](SECURITY.md)
 
+## Get Started
+
+1. Install [Spockify for VS Code](https://marketplace.visualstudio.com/items?itemName=GiggleByteAB.spockify) or [Spockify for Open VSX](https://open-vsx.org/extension/spockify/spockify), or use the [CLI guide](packages/spockify-cli/README.md).
+2. Connect to your local Ollama, llama.cpp or compatible provider using its root URL and an actual installed model ID. Self-hosted Spockify Compose is an optional integrated chat/completion path.
+3. Open a small project, ask for a read-only explanation, then request one change with a test. Review the diff and run the tests before accepting it.
+
+**[First coding session, prerequisites and troubleshooting](docs/GETTING_STARTED.md)** · [Published desktop/CLI packages](https://github.com/RealTimElito/spockify-oss/releases) · [Compose setup](docker/README.md)
+
+For a source CLI build, run `make doctor-cli` then `make build-cli`; invoke `node packages/spockify-cli/dist/index.js --help`. The build does not automatically add `spockify` to PATH. For Compose diagnostics use `make doctor` (`GPU=1` adds a read-only driver query). Fedora 44 GPU operation remains unqualified; do not disable operating-system protections to work around an installation error.
+
 ![Actual Spockify IDE window with a synthetic-project TypeScript file and unsigned-in chat panel](site/images/public-ide-synthetic-session.png)
 
 *Genuine public `ide-1.0.21` application capture in an isolated offline synthetic project. No sign-in, model call, or agent result is shown. [Capture provenance](docs/SITE.md#ide-capture-provenance).*
@@ -54,66 +64,6 @@ Workstation Compose is the default local path. Selecting the production profile 
 Director is a **planned**, independently qualified public option, disabled by default if released. Its diagram is a target boundary, not an installed service or an active work mode. The seven architecture diagrams on this page separate implemented public source, documented profiles, verification gates and proposed components; the banner is branding and the IDE capture is an offline synthetic session.
 
 [Website source](site/) · [Site deployment notes](docs/SITE.md) · [Roadmap](site/roadmap.html) · [Contribution and security policy](SECURITY.md)
-
-## Get Started
-
-Local compose, desktop IDE, and CLI. Workstation first.
-
-### 1. Chat (Docker Compose)
-
-Ubuntu / Fedora:
-
-```bash
-cp .env.example .env    # change secrets
-make up                 # GHCR pull, no local Vite; or ./docker/run.sh
-```
-
-Uses Podman if compose works, else Docker (only if the daemon is up). Fedora: `sudo dnf install -y podman podman-compose` and `systemctl --user enable --now podman.socket`. `./docker/run.sh` uses `podman-compose` (not hyphenated `docker-compose`) and chowns Postgres data for rootless UID 70. Force Docker with `SPOCKIFY_CONTAINER_ENGINE=docker`.
-
-Open http://localhost:3080 — first account is admin.
-
-GPU: `make gpu` or `./docker/run.sh --gpu` (Docker: `gpus=all`; Fedora Podman: `/dev/nvidia*` unless CDI verifies). `run.sh` verifies `nvidia-smi` inside ollama after up.
-
-Authorized security demo (scoped pentest/AD/hardening with permission — **not** unfiltered/jailbreak): `make demo-gpu` or `./docker/run.sh --gpu --demo security`.
-
-`make clean` stops compose leftovers (frees ports 3080/4000/4100); `make clean CLEAN_DATA=1` or `./docker/clean.sh --data` also wipes local data. Does not touch k8s/PVCs.
-
-Details: [docker/README.md](docker/README.md) (**Use with spockify-auto** vs **Use as UI default** under **Adding models**). Fedora: do not `--build` Open WebUI; `make up` pulls GHCR.
-
-### 2. Spockify IDE
-
-Desktop IDE in a container. Fedora: prefer this or Distrobox, not a host AppImage.
-
-```bash
-./docker/ide/run.sh --build   # first time: downloads the published AppImage
-make ide                      # ./docker/ide/run.sh
-```
-
-`--build` fetches the AppImage from https://spockify.eu/downloads/ unless you drop one in `docker/ide/payload/`. Needs a graphical session.
-
-Details: [docker/ide/README.md](docker/ide/README.md). Linux packaging: `make release`.
-
-### 3. CLI
-
-```bash
-make build-cli
-spockify login          # browser approve → virtual key
-```
-
-See [packages/spockify-cli/README.md](packages/spockify-cli/README.md).
-
-### Later hosts
-
-Compose above is the workstation path. Do not point SWE or canary at this chat stack.
-
-Production profile (single-tenant compose, not managed hosting): set
-`SPOCKIFY_PRODUCTION=1`, loopback binds, `ENABLE_SIGNUP=false`,
-`SPOCKIFY_ISOLATED_RUNNER=bwrap` (or `podman`), and digest-pin images with
-`./docker/record-image-digests.sh`. Rehearse restore with
-`./docker/restore-drill.sh --synthetic` (throwaway Postgres, not the live
-compose volume). Details: [docs/RUNBOOKS.md](docs/RUNBOOKS.md).
-Gate tracker: [docs/PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md).
-Vulnerability reports: [SECURITY.md](SECURITY.md) (not a legal sign-off; G7 stays Partial).
 
 ## Explore the source
 

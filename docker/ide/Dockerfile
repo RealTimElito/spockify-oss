@@ -15,6 +15,7 @@ FROM ubuntu:24.04
 
 ARG TARGETARCH
 ARG APPIMAGE_URL=
+ARG APPIMAGE_SHA256=
 ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -36,7 +37,7 @@ COPY extract-appimage.sh /tmp/extract-appimage.sh
 
 # Prefer a baked-in AppImage; otherwise download the published one.
 # Script uses bash so Podman/buildah does not depend on Dockerfile SHELL.
-RUN APPIMAGE_URL="${APPIMAGE_URL}" TARGETARCH="${TARGETARCH}" \
+RUN APPIMAGE_SHA256="${APPIMAGE_SHA256}" APPIMAGE_URL="${APPIMAGE_URL}" TARGETARCH="${TARGETARCH}" \
     bash /tmp/extract-appimage.sh \
  && rm -f /tmp/extract-appimage.sh
 

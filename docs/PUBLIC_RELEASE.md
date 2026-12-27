@@ -61,3 +61,11 @@ python3 -m unittest discover -s scripts/tests -p test_public_release.py
 ```
 
 The candidate directory retains staged inputs, portable runtime trees, artifacts and manifests. CLI smoke testing uses `node /path/to/candidate/cli/spockify/dist/index.js --help`. Do not install a candidate into a user's active editor profile. Native acceptance must use isolated user-data and extension directories, including upgrade from each registry's 1.0.21 package.
+
+## Registry propagation and verification-only recovery
+
+Registry verification retries transient visibility/network failures within a shared 300-second policy budget for the downloaded package and listing. The request timeout and job timeout bound individual reads and the overall job; this is not exact wall-clock interruption of a trickling response. Authentication, TLS validation, payload and integrity failures remain terminal.
+
+If an upload succeeded but verification failed, inspect the channel and resume `public-release.yml` with the original `candidate_run`, the single outstanding `channel`, and `verify_only=true`. This route performs bounded package/listing verification without calling either upload tool. It cannot target `all` or `github`. Successful verification retains a channel-specific JSON receipt. Preserve successful channels and the original candidate; do not rebuild, increment versions or recreate a release to solve propagation delay.
+
+Ordinary channel resumption first probes the requested exact version and skips an existing upload. External trusted-publishing bindings remain owner `RealTimElito`, repository `spockify-oss`, workflow `public-release.yml`, environment `public-release`, with `main` constrained by GitHub. No long-lived registry token fallback is used.

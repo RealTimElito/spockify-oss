@@ -103,7 +103,7 @@ if [[ "${BUILD}" -eq 1 ]]; then
       cp -f "${LOCAL_AI}" "${HERE}/payload/"
     fi
   fi
-  "${ENGINE[@]}" build -t "${IMAGE}" -f "${HERE}/Dockerfile" "${HERE}"
+  "${ENGINE[@]}" build --build-arg "APPIMAGE_URL=${APPIMAGE_URL:-}" --build-arg "APPIMAGE_SHA256=${APPIMAGE_SHA256:-}" -t "${IMAGE}" -f "${HERE}/Dockerfile" "${HERE}"
 fi
 
 if ! "${ENGINE[@]}" image inspect "${IMAGE}" >/dev/null 2>&1; then
@@ -115,10 +115,6 @@ fi
 if [[ -z "${DISPLAY:-}" && -z "${WAYLAND_DISPLAY:-}" ]]; then
   echo "No graphical session (DISPLAY/WAYLAND_DISPLAY empty)." >&2
   exit 1
-fi
-
-if command -v xhost >/dev/null 2>&1 && [[ -n "${DISPLAY:-}" ]]; then
-  xhost +SI:localuser:"$(id -un)" >/dev/null 2>&1 || xhost +local: >/dev/null 2>&1 || true
 fi
 
 # Host-side writable config (settings panel + device login). Container HOME alone
@@ -154,14 +150,10 @@ if not cur or cur in ("https://spockify.eu", "http://spockify.eu"):
 PY
 fi
 
-# :z relabel fails on root-owned trees (e.g. compose data/); skip under Enforcing + label=disable.
-WORKSPACE_MOUNT_OPTS=":z"
-if command -v getenforce >/dev/null 2>&1 && [[ "$(getenforce 2>/dev/null || true)" == "Enforcing" ]]; then
-  WORKSPACE_MOUNT_OPTS=""
-fi
-
-# Relaunch: prior --name spockify-ide blocks Podman/Docker ("name already in use").
-"${ENGINE[@]}" rm -f spockify-ide >/dev/null 2>&1 || true
+# Preserve host labels and existing display authorization. This experimental
+# launcher does not grant X11 access or disable SELinux. Existing names fail
+# visibly rather than terminating a running IDE from another invocation.
+WORKSPACE_MOUNT_OPTS=""
 
 ARGS=(
   run --rm
@@ -216,12 +208,6 @@ fi
 # Host network so http://127.0.0.1:3080 inside the container hits compose OWUI.
 if [[ "${SPOCKIFY_IDE_HOST_NET:-1}" == "1" ]]; then
   ARGS+=(--network=host)
-fi
-
-# Fedora SELinux: X11/Wayland sockets rarely work with MCS :z labels.
-if command -v getenforce >/dev/null 2>&1 && [[ "$(getenforce 2>/dev/null || true)" == "Enforcing" ]]; then
-  ARGS+=(--security-opt label=disable)
-  echo "SELinux Enforcing: using label=disable for the display sockets (not a sandbox)."
 fi
 
 if [[ "${ENGINE[0]}" == "podman" ]]; then
