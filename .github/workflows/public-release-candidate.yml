@@ -56,8 +56,17 @@ jobs:
           path=pathlib.Path(os.environ['RUNNER_TEMP'])/'editor-user/User/settings.json'
           path.write_text(json.dumps({'spockify.baseUrl':'http://127.0.0.1:49199','spockify.completions.warmOnStartup':False,'update.mode':'none','telemetry.telemetryLevel':'off'}))
           PYCONFIG
-          timeout 120s xvfb-run -a /usr/share/spockify-ide/spockify-ide --disable-gpu --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/editor-user" --extensions-dir "$RUNNER_TEMP/editor-extensions" --extensionDevelopmentPath=/usr/share/spockify-ide/resources/app/extensions/spockify --extensionTestsPath="$GITHUB_WORKSPACE/scripts/editor-acceptance/index.cjs" "$RUNNER_TEMP/editor-workspace"
+          export SPOCKIFY_RELEASE_VERSION="$(python3 -c 'import json; print(json.load(open("release-intent.json"))["version"])')"
+          timeout 120s xvfb-run -a /usr/share/spockify-ide/spockify-ide --disable-gpu --skip-welcome --skip-release-notes --shared-data-dir "$RUNNER_TEMP/editor-shared" --user-data-dir "$RUNNER_TEMP/editor-user" --extensions-dir "$RUNNER_TEMP/editor-extensions" --extensionDevelopmentPath=/usr/share/spockify-ide/resources/app/extensions/spockify --extensionTestsPath="$GITHUB_WORKSPACE/scripts/editor-acceptance/index.cjs" "$RUNNER_TEMP/editor-workspace"
           test -s "$SPOCKIFY_ACCEPTANCE_RESULT"
+      - name: Retain isolated editor diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-release-acceptance-diagnostics
+          path: ${{ runner.temp }}/editor-user/logs/
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: public-release-acceptance
