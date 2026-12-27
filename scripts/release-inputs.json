@@ -3,6 +3,7 @@
   "profiles": {
     "docker-kit": {
       "include": [
+        "LICENSE",
         "docker/build-kit.sh",
         "docker/compose.pull.yml",
         "docker-compose.gpu.yml",
@@ -34,6 +35,7 @@
         "docker/check-production-secrets.sh"
       ],
       "required": [
+        "LICENSE",
         "docker/build-kit.sh",
         "docker/compose.pull.yml",
         "docker-compose.gpu.yml",
