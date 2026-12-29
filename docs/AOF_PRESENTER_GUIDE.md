@@ -1,54 +1,94 @@
 # Spockify AOF · Presenter guide
 
-**Preview workflow for an AOF-enabled installation.** This guide describes a local demonstration with fictional evidence. The [public Spockify release](../README.md#public-status) and the OpenTest pre-alpha alone do not provide this full setup.
+**Preview workflow for an AOF-enabled installation.** Start in a prepared local project with fictional evidence. The [public Spockify release](../README.md#public-status) and OpenTest pre-alpha alone do not provide this full setup.
 
-## Start the demo
+Keep the terminal and browser side by side. **Check the assignment ID in both windows** before showing results. The labels below describe what to look for. Exact wording and event counts vary by build.
 
-1. On the demonstration machine, open a terminal in the prepared local demo project. Keep the terminal and browser side by side.
-2. Run `spockify --tui`. Check the selected local provider. If the launcher opens an unexpected application or provider, stop and check the installation.
-3. Enter `/aof`. Check the project and engagement. Use the installed walkthrough to prepare the fictional evidence and approve the bounded session if prompted. Some builds require setup outside the TUI.
-4. Enter `/aof open` and sign in privately to the project's OpenTest workspace. Keep the credential window off the shared display. In **Operations**, check that the assignment belongs to the project you opened.
-5. Submit the objective below using the assignment input. If OpenTest requires an assignment first, open it as soon as the assignment is created.
+## 1. Start the terminal interface
 
-## Example assignment
+From a shell in the prepared project, run `spockify --tui`.
 
-Prepare three fictional observations in the supported evidence format. Record A says a laptop has encryption enabled. Record B says the same laptop has encryption disabled at the same time. Record C names another laptop but omits its encryption status.
+**You should see** an interactive prompt. Check that the selected model and provider match the local demo configuration. The model name alone does not confirm that inference is responding.
+
+**If something looks wrong** — If the shell cannot find the command, an older interface opens, or you see an unexpected remote provider, stop before entering data. Check `command -v spockify` and the installed guide. From a shell, `spockify pentest-eval doctor` provides diagnostics. If it reports `inferenceQualified=false`, keep the demonstration strictly fictional.
+
+## 2. Enter AOF and check the engagement
+
+Type `/aof` in the TUI. Review the project and approve the fresh, bounded fictional engagement using the installed walkthrough. Some builds require preparing the policy outside the TUI. Use `/aof tools` to inspect connector support.
+
+**You should see** AOF controls or setup guidance. Check the allowed subject, expiry and turn budget. For the two-role example, start with two available turns. A connector listing alone says nothing about a live connection.
+
+**If something looks wrong** — An unknown command suggests a different build or mode. An expired, missing or revoked policy needs fresh setup. Never reuse an earlier demonstration's approval.
+
+## 3. Create one assignment
+
+For a project with a single fictional laptop encryption claim, try this in the TUI.
+
+```text
+/aof new Determine whether the supplied observations support encryption on the fictional laptop --budget 2
+```
+
+**You should see** a new assignment ID and the objective. Save the ID. Replace `ASSIGNMENT_ID` in every command below with that value. Check `/aof status ASSIGNMENT_ID` and `/budget`. A fresh assignment should have no charged model turns yet.
+
+**If something looks wrong** — If there is no ID, check the policy and project before submitting again. If turns are already charged, inspect `/aof show ASSIGNMENT_ID` before proceeding.
+
+## 4. Open OpenTest before analysis
+
+Enter `/aof open`. Sign in privately with the current project's local token. Keep the token and credential window off the shared display.
+
+**You should see** the local browser sign-in page or an existing authenticated session. In **Operations**, find the same assignment ID and objective as in the TUI. The token should never appear in the URL.
+
+**If something looks wrong** — If the browser does not open, use the local workspace address provided by the application, if available. If sign-in fails after a restart, use the current project token. If IDs differ, reopen from the correct project before presenting.
+
+## 5. Check the evidence
+
+Use the installed walkthrough to attach the fictional observations to this assignment. Inspect `/evidence` before starting analysis. For the simplest run, use records about one laptop and one claim.
+
+**You should see** the records you selected, with the expected subject, values and references. Check the source classification. Imported records show what was supplied. They do not prove a live tool ran.
+
+**If something looks wrong** — If there are no records, check the import result and assignment ID. If the application separates distinct claims, review the groups. A proposed group does not mean a worker has processed it.
+
+## 6. Run the analysis and watch both windows
+
+For one complete, unambiguous claim with evidence already attached, enter the following. Replace the final argument with a **new absolute directory** inside your project. Do not paste shell variables into the TUI.
+
+```text
+/aof finish ASSIGNMENT_ID ABSOLUTE_NEW_REPORT_DIR
+```
+
+**You should see** analyst and verifier activity for a fresh successful run. Check `/agents` and `/activity` when the prompt is available. Look for new events in OpenTest while work is running. On a successful two-turn run, check for both worker receipts and 2/2 charged turns. A fast run may finish before you see intermediate states.
+
+**If something looks wrong** — A progress line such as “verifier started” does not establish completion. Wait for the terminal result. If progress stalls, inspect `/aof show ASSIGNMENT_ID` and the budget. Do not start a second worker while one is pending. A review request or abstention can be correct when the evidence conflicts. If the TUI finishes but the browser stays stale, reopen the same workspace and compare IDs before rerunning anything.
+
+## 7. Check the conclusion and export
+
+Inspect `/findings`, the worker receipts and the output directory from step 6.
+
+**You should see** four unsigned files after a successful export — JSON, Markdown, DOCX and PDF. Open the PDF and compare its evidence references and uncertainty with OpenTest. Zero validated vulnerabilities is a valid result.
+
+**If something looks wrong** — Missing files mean export is incomplete. Check the output path and permissions. If both roles already finished, use the installed re-export procedure with a fresh directory and confirm the charged count stays unchanged. For explicit `/aof export`, use `--synthetic` only for evidence classified as synthetic. Omit it for supplied-file evidence, even when the file contains fictional data.
+
+## 8. Close or resume safely
+
+Reopen the same project and check `/aof show ASSIGNMENT_ID`. After the demonstration, revoke the one-use approval using the installed walkthrough.
+
+**You should see** the same assignment, retained receipts and report contents. After revocation, further work under that approval should be blocked.
+
+**If something looks wrong** — A changed login token after a restart can be normal. Missing evidence, duplicate events or unexplained extra charges need investigation. Preserve the project and use a clearly labeled saved report if the live demo cannot continue.
+
+## Optional second demonstration — conflicting evidence
+
+Prepare a separate fictional project. Record A says a laptop has encryption enabled. Record B says the same laptop has encryption disabled at the same time. Record C names another laptop but omits its encryption status.
 
 > Review the supplied laptop encryption observations. Cite the records behind each conclusion. Identify contradictions and missing information, then explain what evidence would resolve each uncertainty.
 
-Use a fresh project for a repeat demonstration. If the application separates the claims, show the proposed groups and follow the available controls. A proposed group does not mean a worker has processed it.
+**You should see** the conflict between A and B identified or held for review. The second laptop's status remains unknown. The application may ask you to handle the two subjects separately.
 
-## What to show on screen
+**If something looks wrong** — A confident yes or no for either laptop needs additional evidence. Show the unresolved discrepancy and don't present it as verified.
 
-| In the terminal | In OpenTest |
-| --- | --- |
-| Identify the current assignment and worker status. | Match the assignment and watch for new events while it runs. |
-| Inspect the analyst and verifier results. | Follow the references back to the original observations. |
-| Check whether any work remains incomplete. | Compare the evidence, uncertainty and report with the worker results. |
+## Before leaving for the venue
 
-**What a good answer looks like.** A and B conflict. C leaves the second laptop's status unknown. Neither laptop has a conclusively established status from these records alone. Ask the audience what additional evidence would settle the disagreement.
-
-For a second run, add a newer, clearly dated fictional observation to a fresh copy. Compare what changed and whether the report preserves the historical disagreement.
-
-## Useful controls
-
-| Command | Purpose |
-| --- | --- |
-| `spockify --tui` | Start the interactive terminal |
-| `/aof` | Enter assignment mode |
-| `/aof tools` | Check available connectors and supported operations |
-| `/aof open` | Open the project workspace |
-| `/aof export /absolute/path/to/new-report --synthetic` | Export fictional results to a new directory. Replace the example path first. |
-| `man spockify-aof` | Read the local manual from a shell, if installed |
-
-Check the installed help for version-specific controls. Try “Which records disagree?” if conversational status queries are supported. Otherwise inspect the retained evidence directly. Distinguish imported evidence from live tool activity and analyst agreement from independent verification.
-
-## Before presenting
-
-- [ ] Save an offline copy of this guide and the installed walkthrough.
-- [ ] Test from the intended desktop and network after startup. Check that the local provider works without the development machine.
-- [ ] Run a fresh fictional assignment and confirm that the browser shows the same assignment during execution.
-- [ ] Open the exported PDF and check its evidence references. Label all demo reports as synthetic and unsigned.
-- [ ] Keep an earlier fictional report available as a clearly labeled fallback.
-
-If the workspace disconnects, reopen it from the same project and check the retained assignment before starting more work. If the model is unavailable, inspect the saved report and label the walkthrough as a replay. Use fictional data throughout.
+- [ ] Save an offline copy of this guide and the installed walkthrough. Try `man spockify-aof` from a shell if installed.
+- [ ] Test the local provider after startup on the intended network. A working home session alone does not establish disconnected startup.
+- [ ] Confirm the browser and TUI show the same fresh assignment.
+- [ ] Keep a fictional PDF available as a clearly labeled fallback.
