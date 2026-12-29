@@ -1,8 +1,241 @@
-# Spockify AOF · Presenter guide
+# Spockify AOF · private.64 presenter guide
 
-**Preview workflow for an AOF-enabled installation.** Start in a prepared local project with fictional evidence. The [public Spockify release](../README.md#public-status) and OpenTest pre-alpha alone do not provide this full setup.
+**For a prepared AOF-enabled installation.** The [public OSS release](../README.md#public-status) alone does not provide this preview. Use fictional local data only. Confidential inference retention remains unqualified.
 
-Keep the terminal and browser side by side. **Check the assignment ID in both windows** before showing results. The labels below describe what to look for. Exact wording and event counts vary by build.
+**What you can demonstrate** — A natural-language request becomes a reviewed assignment. Two local Qwen4 roles evaluate a fictional record. The terminal and OpenTest let you inspect the result and its supporting evidence.
+
+## Start here
+
+From the demo desktop, open a terminal and run:
+
+```bash
+spockify --tui
+```
+
+**Expect** a full-screen interactive prompt. If an old CLI opens or the command is missing, check the installed launcher before continuing. The desktop shortcut is called **Private Spockify — AOF TUI**. The terminal launch was exercised in the rehearsal. A physical click on the shortcut remains untested.
+
+**Enter one line at a time.** These are the documented private.64 rehearsal inputs. Replace only `demo-name` with a fresh project name. Pause at both approvals. The expected responses below describe observable state in plain language. They are not verbatim terminal output.
+
+**For a live audience** — The tested sequence opens OpenTest near the end. To try watching updates during inference, open the console after step 6 and keep it beside the TUI before step 12. Rehearse that variation first. A completed timeline alone shows saved history.
+
+## Follow the conversation
+
+### 1. Enter AOF
+
+```text
+/aof
+```
+
+**Expect** — The terminal switches to AOF or gives AOF-specific guidance. No assignment has started.
+
+**If something looks wrong** — If the command is unknown, check that the AOF-enabled launcher opened.
+
+### 2. Create a project
+
+```text
+create a fictional local engagement for demo-name with subject fictional-service
+```
+
+**Expect** — A new fictional local project and proposed scope for `fictional-service`. Use a unique name in place of `demo-name` on every run.
+
+**If something looks wrong** — If an old assignment appears, stop and check the project name.
+
+### 3. Read the policy
+
+```text
+review the policy
+```
+
+**Expect** — Look for the project path, approved subject, capabilities, provider, data handling, finite budget and expiry. The rehearsal used two model turns.
+
+**If something looks wrong** — If the subject, provider or permitted work differs, stop here. Do not approve.
+
+### 4. Approve the policy
+
+```text
+approve the policy
+```
+
+**Expect** — The reviewed policy becomes active for this project. No model work is needed yet.
+
+**If something looks wrong** — A refusal can mean the review step is missing or the policy expired. Read the current policy before trying again.
+
+### 5. Propose the question
+
+```text
+Analyze whether fictional-service has records-present=true according to the selected fictional record
+```
+
+**Expect** — A proposal about one subject and one Boolean claim. It should still await assignment approval.
+
+**If something looks wrong** — If the proposed subject or claim differs, do not approve it.
+
+### 6. Approve the assignment
+
+```text
+approve this assignment
+```
+
+**Expect** — A selected assignment with an ID. Note that ID for the browser check. The analyst and verifier have not run yet.
+
+**If something looks wrong** — If no ID appears, ask `show my assignments` before creating another one.
+
+### 7. Add evidence
+
+```text
+add fictional training evidence
+```
+
+**Expect** — A fictional observation for the selected subject and claim. This is the source the workers will use.
+
+**If something looks wrong** — If evidence is missing or belongs to another subject, check the selected assignment before continuing.
+
+### 8. Check progress
+
+```text
+What is the progress?
+```
+
+**Expect** — The current assignment and outstanding analysis. The initial question should leave the model budget unchanged.
+
+**If something looks wrong** — If a different assignment appears, use the resume steps below.
+
+### 9. Check the workers before starting
+
+```text
+Which workers are active?
+```
+
+**Expect** — No completed role receipts for a fresh assignment. An idle state is expected here.
+
+**If something looks wrong** — If a turn is already pending, inspect it before starting more work.
+
+### 10. Check inference
+
+```text
+Show the provider status
+```
+
+**Expect** — Look for the intended local Qwen4 profile and effective context. The reference setup reported 65,536 tokens. Context capacity does not tell you how many tokens this assignment used.
+
+**If something looks wrong** — If the provider is unexpected, stop. A profile name alone cannot establish that the model is responding.
+
+### 11. Check connectors
+
+```text
+Which connectors are available?
+```
+
+**Expect** — A catalogue of supported interfaces and available capabilities. This question does not run a connector.
+
+**If something looks wrong** — An unavailable connector is a limitation to report. This demonstration uses fictional evidence and needs no live scanner.
+
+### 12. Start the model work
+
+```text
+continue analysis
+```
+
+**Expect** — The analyst evaluates the selected observation and the verifier checks the claim. Look for activity, then separate role receipts. This is the step that spends model turns.
+
+**If something looks wrong** — Do not close the TUI on the first progress line. If it stalls, check progress and the charged turns before retrying.
+
+### 13. Watch the handoff
+
+```text
+Which workers are active?
+```
+
+**Expect** — You may see a pending reservation, an active worker or both completed roles if the run was fast. Pending alone does not establish a running process.
+
+**If something looks wrong** — If a role failed or abstained, inspect the outcome. A 2/2 charge alone does not prove success.
+
+### 14. Inspect the record
+
+```text
+Review the evidence
+```
+
+**Expect** — The selected fictional observation and its reference. Check its subject, field and value.
+
+**If something looks wrong** — If the record is missing or unrelated, pause the presentation and verify the project.
+
+### 15. Ask for the basis
+
+```text
+Which evidence supports this conclusion?
+```
+
+**Expect** — Look for a link or reference to the selected record supporting the claim. Compare it with the record you just inspected.
+
+**If something looks wrong** — If the answer has no matching evidence, leave the conclusion unverified.
+
+### 16. Export the result
+
+```text
+Generate a professional report
+```
+
+**Expect** — After both roles finish, look for a local report location. Check for unsigned JSON, Markdown, DOCX and PDF files. Open the PDF and inspect the evidence and uncertainty.
+
+**If something looks wrong** — If files are missing, inspect the export result and destination. Avoid replaying analysis to fix a file problem.
+
+### 17. Open the browser
+
+```text
+Open OpenTest console
+```
+
+**Expect** — Sign in privately with the token from the project-local file. In OpenTest Operations match the assignment ID, role receipts, events and report status.
+
+**If something looks wrong** — If no window opens, use the local URL and token-file location shown by the TUI. Keep the token out of the URL and off the shared screen.
+
+### 18. Confirm completion
+
+```text
+Show progress
+```
+
+**Expect** — The reference run had two completed roles, 2/2 turns charged and 26 unique OpenTest events. Check the actual outcome and matching IDs. Event counts may vary.
+
+**If something looks wrong** — If the browser is behind, reopen the same project and compare retained state before submitting more work.
+
+## How to explain the reasoning
+
+A useful way to narrate the run is “We asked whether this fictional record says records are present. The analyst evaluated that claim. The verifier checked it against the same source. Now we can inspect the citation and see exactly how far the evidence takes us.”
+
+That wording is presenter narration. The interface may show short status lines, receipts and references instead of conversational paragraphs. Questions about saved state do not start fresh inference. Unknown requests may be declined. You should not expect a stream of internal model reasoning.
+
+The strongest supported conclusion here concerns the value in the selected record. The two roles share that source. This exercise cannot establish an external service's condition or a validated vulnerability. It does not show a live scan or concurrent workers.
+
+## Resume without starting over
+
+From the same installation, run `spockify --tui` again. Enter the following lines individually, replacing NAME and ID with your saved values.
+
+| Type | Check before continuing |
+| --- | --- |
+| `/aof` | AOF mode is available. |
+| `show my projects` | Your project appears in the list. |
+| `open project NAME` | The selected project matches the one from step 2. |
+| `show my assignments` | The original assignment ID appears. |
+| `select assignment ID` | The selected objective matches step 5. |
+| `show progress` | Earlier receipts and charges remain visible. |
+
+If any identifier differs, stop and select the correct project. To demonstrate separation, start a fresh engagement with a distinct name and change the subject consistently in steps 2 and 5. The second rehearsal used `separate-service`. Check that the first assignment does not appear there.
+
+## Before leaving
+
+- Save this page and a fictional report offline. Keep credentials separate.
+- Run a fresh assignment after startup on the intended network. Reading a saved report when inference is unavailable only tests recovery.
+- If live inference fails, use the resume steps to present a clearly labeled previous run.
+- Close the demonstration according to the installed policy instructions.
+
+---
+
+<details>
+<summary>Earlier slash-command walkthrough and optional contradiction exercise</summary>
+
+This separate walkthrough assumes a prepared project. Follow the conversation above for private.64.
 
 ## 1. Start the terminal interface
 
@@ -92,3 +325,5 @@ Prepare a separate fictional project. Record A says a laptop has encryption enab
 - [ ] Test the local provider after startup on the intended network. A working home session alone does not establish disconnected startup.
 - [ ] Confirm the browser and TUI show the same fresh assignment.
 - [ ] Keep a fictional PDF available as a clearly labeled fallback.
+
+</details>
