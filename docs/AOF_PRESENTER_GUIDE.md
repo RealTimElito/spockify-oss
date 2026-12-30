@@ -327,3 +327,82 @@ Prepare a separate fictional project. Record A says a laptop has encryption enab
 - [ ] Keep a fictional PDF available as a clearly labeled fallback.
 
 </details>
+
+
+---
+
+# Demonstration B — nine-asset defensive evidence review (private.72)
+
+**Status: PARTIAL on the frozen private.72 release.** Two fresh installed runs used 39 fictional records and 14 genuine Qwen4 analyst/verifier turns per run, with 165 unique ordered OpenTest events and four unsigned report formats. Each independently scored **19/20**, not 20/20: the verifier abstained on `asset-grove / egress-restricted=true`. That claim must remain **requires review**. A historical private.71 run scored 20/20, but that is not a private.72 result. Do not present this as completed verification or as an independently proven vulnerability.
+
+## Before the advanced run
+
+Sign in locally to Sparky as `lab`, start `spockify --tui` and enter `/aof`. The 39-record fictional input must already exist in your local owner-only demonstration directory. **Do not copy an internal workstation path from a public guide.** Use the exact installed `ADVANCED_DEMO.md` on Sparky to locate the current file, and replace `LOCAL_EVIDENCE_FILE` below with its verified absolute path. Create a fresh lowercase project name. If the file is absent, skip the live advanced run; present the labeled saved report instead.
+
+| Step | Type in the TUI | What you should see / check |
+| --- | --- | --- |
+| 1 | `/aof` | AOF mode. No new work yet. |
+| 2 | `create a fictional local engagement for new-advanced-30 with assets asset-aurora, asset-bastion, asset-cascade, asset-drift, asset-ember, asset-fjord, asset-grove, asset-harbor, asset-island` | Unapproved local engagement containing exactly nine listed fictional assets. Replace project name for each run. **Do not approve** if the scope differs. |
+| 3 | `review the policy` | See scope, provider, allowed operations, expiry and finite budget. Check that the input will remain fictional. |
+| 4 | `approve the policy` | Local engagement approval is recorded; no model analysis should start from approval alone. |
+| 5 | `Assess the current defensive configuration and compliance evidence for these nine approved fictional assets, distinguish supported claims from contradictions and stale or missing records` | Proposed assignment objective, not yet executing. Check wording and approved assets. |
+| 6 | `approve this assignment` | Assignment ID becomes available. Note it for the OpenTest comparison. |
+| 7 | `import local evidence from LOCAL_EVIDENCE_FILE` | Import summary corresponding to 39 fictional records. If the source/path fails, stop and check the installed file rather than entering guessed data. |
+| 8 | `Coordinate the evidence analysis` | Genuine Qwen worker progress. **Wait for the terminal outcome**, not merely the first progress line. The recorded private.72 runs made 14 turns and retained incomplete verification on one claim. |
+| 9 | `Show progress` | Assignment state, charged turns, incomplete/review work. A partial outcome is expected and truthful. |
+| 10 | `Which observations contradict one another?` | Grounded answer identifying conflicting evidence, not an invented ranking. Check record references. |
+| 11 | `Which assets have insufficient evidence?` | Missing/stale evidence should be distinguished from proof that a control is absent. |
+| 12 | `What should we do next?` | Evidence-verification queue, **not a model-authored risk-priority ranking**. |
+| 13 | `Which evidence supports this conclusion?` | Specific retained references; check they correspond to the same asset and claim. |
+| 14 | `Generate a professional report` | Four unsigned local files: JSON, Markdown, DOCX and PDF. Open PDF; unresolved claims remain labeled for review. |
+| 15 | `Open OpenTest console` | Local browser URL and private token-file instructions. In Operations, match assignment ID and see worker/evidence/report events. The reference run retained 165 event IDs; exact counts may vary. Never place the token in the URL or on screen. |
+
+**What to explain to the audience:** “The model is reviewing many independent pieces of fictional configuration evidence. AOF retains the source references, identifies contradictions and keeps unresolved observations visible. Here, the verifier abstained on one claim, and the system did not present that claim as verified.”
+
+**What can look wrong:** A changed project or asset scope, missing file, unapproved policy, no assignment ID, unresolved worker incorrectly marked successful, ungrounded citations, mismatched OpenTest IDs or missing report files. If these occur, **stop the live workflow**, inspect the retained state and switch to Demo A or a clearly labeled saved Demo B report. Do not change the acceptance criteria to conceal the 19/20 result.
+
+# Demonstration C — interruption, continuation and report preservation
+
+**Status:** An all-TUI Ctrl+C recovery scenario was exercised on installed **private.71** and passed its corrected independent read-only oracle **20/20**. The private.72 final handover reports a **10/10 read-only reopening check** on an interrupted assignment without replay; this is **not** a fresh private.72 end-to-end live Ctrl+C rehearsal. Prefer the completed saved example in front of an audience unless you have rehearsed it on the target machine.
+
+**Safe default, no deliberate interruption:**
+
+| Step | Type in the TUI | What you should see / check |
+| --- | --- | --- |
+| 1 | `spockify --tui` (shell), then `/aof` | AOF mode and current installed provider. |
+| 2 | `show my projects` | Project list including the previous recovery example if it was retained. |
+| 3 | `open project PROJECT-NAME` | Only the intended local project and engagement; its scope should match. |
+| 4 | `show my assignments` | Previously interrupted assignment ID. |
+| 5 | `select assignment ASSIGNMENT_ID` | Correct objective and retained receipts. |
+| 6 | `Show progress` | Completed analyst retained, interruption charged, verifier status accurate; do not assume any pending worker has stopped. |
+| 7 | `Resume this assignment` **only if eligible** | Missing work resumes without replaying completed analyst. If already complete, inspect/export instead of starting model work. |
+| 8 | `Generate a professional report` | Four unsigned local formats, retained evidence, no extra model turn if work already completed. |
+| 9 | `Open OpenTest console` | Corresponding assignment and ordered worker/recovery events; use current owner-only token privately. |
+
+**Optional advanced live interruption, historically tested on private.71:** Only in a **fresh fictional training project**, review and approve the local policy and use a **three-turn** budget to allow a charged interruption. The historical TUI sequence was:
+
+```text
+/aof
+Create a fictional local engagement for recover71-example with subject fictional-ledger
+Review the policy
+Approve the policy
+/aof new Assess whether the fictional ledger retained one checksum-matched training record --budget 3
+Add fictional training evidence
+Coordinate the evidence analysis
+```
+
+Only after the TUI visibly reports the analyst completed **and** the verifier reserved, press **Ctrl+C once**. Then reopen the same project/assignment (using the safe-default steps above) and enter:
+
+```text
+select assignment ASSIGNMENT_ID
+Resume this assignment
+Show progress
+Generate a professional report
+Open OpenTest console
+```
+
+**Expected historical private.71 outcome:** three charged turns: completed analyst, interrupted verifier, newly completed verifier; 34 unique ordered OpenTest events, report preserved and repeat export without another model call. The original source reports about 33 seconds for that controlled TUI recovery. If no verifier reservation is visible, **do not press Ctrl+C**. If the old worker is still running or its state is unknown, do not replay it. This does not establish recovery from an arbitrary host crash.
+
+**What to explain to the audience:** “Completed decisions and evidence persist independently of the terminal process. When one eligible model turn is interrupted, AOF accounts for it and can run only the missing review work rather than repeating the accepted analyst.”
+
+**Presenter preference:** Demo A is the reliable current-release live case; Demo B is the richer but intentionally **partial** intelligence case; Demo C is best shown using recorded state unless a fresh private.72 interruption trial has passed. Use fictional material only: current provider cache/retention isolation remains unqualified.
