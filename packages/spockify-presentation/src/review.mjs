@@ -37,6 +37,10 @@ export function audienceCopyIssues(plan) {
   const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
   const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
   for (const slide of plan.slides) {
+    if (/^(?:closing|conclusion|summary|overview|key observations|next steps|executive summary)$/i.test(slide.title.trim()))
+      issues.push({ slideId: slide.id, severity: 'major', problem: `Generic slide title does not state its conclusion: ${slide.title}`, change: 'Use a concise title that communicates this slide’s supported finding, decision or action' });
+    if (/(?:^|\n)\s*[-•*]\s/.test(slide.message))
+      issues.push({ slideId: slide.id, severity: 'major', problem: 'Slide message is a bullet list rather than one audience-facing takeaway', change: 'Write one concise supported sentence; keep distinct evidence in the points' });
     if (slide.table) {
       const key = JSON.stringify(slide.table);
       const previous = seenTables.get(key);

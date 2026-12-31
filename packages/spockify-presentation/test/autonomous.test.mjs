@@ -47,6 +47,13 @@ test('a different research plan yields a native risk table and editorial composi
   assert.equal(spec.slides.some(s => s.objects.some(o => o.kind === 'image')), false);
 });
 
+test('cover omits an overlong purpose line instead of squeezing it into tiny type', () => {
+  const p = { ...plan([slide('opening', 'cover'), slide('middle', 'editorial'), slide('decision', 'closing')]), purpose: 'A very long internal purpose statement that explains every intended audience decision, presentation constraint and production instruction in detail.' };
+  const { spec } = compilePlan(p);
+  assert.ok(!spec.slides[0].objects.some(object => object.id.includes('context')));
+  assert.ok(spec.slides[0].objects.some(object => object.id.includes('message')));
+});
+
 test('image-led and case-study layouts retain native text and report missing imagery', () => {
   const p = validatePlan(plan([
     slide('opening', 'photo', { visualPrompt: 'Original photograph of a public library reading room' }),
@@ -312,6 +319,9 @@ test('known audience-copy defects are flagged and Swedish renderer labels are lo
   const repeatedTable = [['Year', 'Value'], ['A', 'B']];
   const tables = plan([slide('opening', 'cover'), slide('values', 'table', { table: repeatedTable }), slide('limits', 'risk', { table: repeatedTable }), slide('decision', 'closing')]);
   assert.ok(audienceCopyIssues(tables).some(issue => issue.slideId === 'limits' && issue.problem.includes('duplicates slide values')));
+  const vague = plan([slide('opening', 'cover'), slide('observations', 'summary', { title: 'Key Observations', message: '• First claim\n• Second claim' }), slide('decision', 'closing', { title: 'Closing' })]);
+  assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'observations' && issue.problem.includes('bullet list')));
+  assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'decision' && issue.problem.includes('Generic slide title')));
 });
 
 test('unsupported numbers are flagged before acceptance', () => {

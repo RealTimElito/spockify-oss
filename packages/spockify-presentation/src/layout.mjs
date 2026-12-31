@@ -75,7 +75,7 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
       w.text('eyebrow', plan.audience.toUpperCase(), 0.72, 0.7, 6.3, 0.35, 11, { bold: true, color: theme.accent });
       w.text('headline', slide.title, 0.72, 1.5, pictured ? 6.45 : 11.7, 2.0, 39, { bold: true, valign: 'mid' });
       w.text('message', slide.message, 0.74, 4.12, pictured ? 5.9 : 10.7, 1.4, 24);
-      w.text('context', plan.purpose, 0.74, 6.22, 6.2, 0.45, 12, { color: theme.muted });
+      if (plan.purpose.length <= (pictured ? 70 : 100)) w.text('context', plan.purpose, 0.74, 6.22, pictured ? 6.2 : 11.6, 0.45, 12, { color: theme.muted });
     } else if (slide.layout === 'photo') {
       const pictured = image({ x: 0, y: 0, w: 13.333, h: 7.5 });
       if (!pictured) w.rect('missing-photo-ground', 0, 0, 13.333, 7.5, theme.ink);
