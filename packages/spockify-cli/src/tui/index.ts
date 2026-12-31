@@ -23,7 +23,6 @@ import { registerCliTools } from '../agent/tools';
 import { registerEvalTools, rememberOperatorTargets } from '../pentestEval/tools';
 import { isAllowAll } from '../pentestEval/execAllow';
 import path from 'node:path';
-import os from 'node:os';
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { liteLlmBaseForApi } from '../config';
@@ -57,7 +56,7 @@ import {
   type ThinkingMode,
 } from '../thinking';
 import { Frame, truncate, visLen } from './draw';
-import { studioPlanningModel } from './studioModel';
+import { newStudioProjectDir, studioPlanningModel } from './studioModel';
 import {
   createInputParser,
   enterAltScreen,
@@ -716,7 +715,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
         pushLog({ kind: 'error', text: 'Studio needs a descriptive presentation brief or revision request.' });
         return;
       }
-      const projectDir = isRevision || isRebuild ? studioProjectDir : path.join(os.homedir(), '.local', 'share', 'spockify', 'studio', `${Date.now()}-${brief.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`);
+      const projectDir = isRevision || isRebuild ? studioProjectDir : newStudioProjectDir(brief);
       const script = path.join(path.dirname(require.resolve('@spockify/presentation/package.json')), 'src', 'cli.mjs');
       const directOllama = /:11434\/?$/.test(sessionBaseUrl);
       const base = directOllama ? sessionBaseUrl : liteLlmBaseForApi(sessionBaseUrl);

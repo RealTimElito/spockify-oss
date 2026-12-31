@@ -568,6 +568,8 @@ test('known audience-copy defects are flagged and Swedish renderer labels are lo
   const vague = plan([slide('opening', 'cover'), slide('observations', 'summary', { title: 'Key Observations', message: '• First claim\n• Second claim' }), slide('decision', 'closing', { title: 'Closing' })]);
   assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'observations' && issue.problem.includes('bullet list')));
   assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'decision' && issue.problem.includes('Generic slide title')));
+  const recommendation = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing', { title: 'Recommendation' })]);
+  assert.ok(audienceCopyIssues(recommendation).some(issue => issue.slideId === 'decision' && issue.severity === 'major' && issue.problem.includes('Generic slide title')));
 });
 
 test('Swedish visible English role labels and generic closing titles trigger correction', () => {
