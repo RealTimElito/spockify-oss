@@ -144,15 +144,16 @@ export async function visualReview(model, plan, pngFiles, spec, onStep = () => {
   return { reviews, issues: reviews.flatMap(review => review.issues) };
 }
 
-export function deterministicReview(plan, spec, checks, brief = '') {
+export function deterministicReview(plan, spec, checks, brief = '', rendered = null) {
   const issues = audienceCopyIssues(plan);
+  const renderedMatches = new Set(rendered?.matchedIds ?? []);
   for (const [index, slide] of spec.slides.entries()) {
     const textObjects = slide.objects.filter(object => object.kind === 'text');
     for (const object of slide.objects) {
       if (object.kind === 'text' && object.size < 10) issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} font ${object.size}pt is too small`, change: 'Increase text size and shorten content' });
       if (object.kind === 'text') {
         const capacity = Math.max(100, object.box.w * object.box.h * object.size * 0.53);
-        if (object.text.length > capacity) issues.push({ slideId: slide.id, severity: object.text.length > capacity * 1.5 ? 'major' : 'minor', problem: `${object.id} may overflow its box`, change: 'Shorten text or enlarge its box' });
+        if (!renderedMatches.has(object.id) && object.text.length > capacity) issues.push({ slideId: slide.id, severity: object.text.length > capacity * 1.5 ? 'major' : 'minor', problem: `${object.id} may overflow its box`, change: 'Shorten text or enlarge its box' });
       }
       if (object.kind === 'text') {
         const background = textBackground(slide, object, spec.theme);

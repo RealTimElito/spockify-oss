@@ -92,8 +92,8 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
       w.text('recommendation-label', closingLabel, 0.74, 1.05, 7.3, 0.35, 11, { bold: true, color: theme.accent });
       w.text('conclusion', slide.title, 0.74, 1.85, 11.6, 1.55, 37, { bold: true });
       w.text('call-to-action', slide.message, 0.74, 4.02, 10.9, 1.35, 25);
-      w.points(slide.points, 0.78, 5.52, 11, { size: 15, gap: 0.42, limit: 2 });
-      w.source();
+      w.points(slide.points, 0.78, 5.42, 11, { size: 15, gap: 0.6, limit: 2 });
+      w.source({ y: 6.78, h: 0.24, size: 10 });
     } else if (slide.layout === 'section') {
       w.rect('section-rule', 0.7, 2.25, 1.25, 0.08);
       w.text('section-message', slide.message, 0.74, 2.75, 11.6, 2.45, 34, { bold: true });
@@ -131,7 +131,7 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
       w.text('summary-message', slide.message, 0.72, long ? 1.7 : 1.75, 11.6,
         long ? 2.25 : medium ? 1.65 : 1.12, long ? 22 : medium ? 24 : 27, { bold: true });
       w.points(slide.points, 0.78, long ? 4.18 : medium ? 3.65 : 3.2, 11.5,
-        { size: long ? 18 : medium ? 19 : 21, gap: long ? 0.58 : medium ? 0.65 : 0.73, limit: 4 });
+        { size: long ? 18 : medium ? 19 : 21, gap: long && slide.points.length <= 3 ? 0.75 : long ? 0.58 : medium ? 0.65 : 0.73, limit: 4 });
     } else if (slide.layout === 'case-study') {
       w.rect('case-rule', 0.74, 1.78, 0.95, 0.065, theme.accent2);
       w.text('case-message', slide.message, 0.74, 2.2, 5.5, 2.35, 29, { bold: true });

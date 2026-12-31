@@ -144,6 +144,26 @@ test('long summary message receives space before four editable points', () => {
   assert.ok(points.at(-1).box.y + points.at(-1).box.h < 6.62);
 });
 
+test('long summary and closing points have room for wrapped native text', () => {
+  const p = validatePlan(plan([slide('opening', 'cover'), slide('analysis', 'summary', {
+    message: 'Approve a time-bounded internal pilot for digital intake of non-emergency maintenance requests, contingent on a privacy review and a clear stop condition if records cannot be reconciled.',
+    points: ['One', 'Two', 'Decision: approve the pilot only if a privacy review is completed and a stop condition is defined for unreconciled records.'],
+  }), slide('decision', 'closing', {
+    points: ['Approve the bounded pilot with human review.', 'Pilot scope: one service desk, one field team, structured request form, human triage queue, daily status review.'],
+    sources: ['Fictional pilot notes'],
+  })]));
+  const { spec } = compilePlan(p);
+  const summaryPoints = spec.slides[1].objects.filter(item => item.kind === 'text' && item.id.includes('point-'));
+  const closingPoints = spec.slides[2].objects.filter(item => item.kind === 'text' && item.id.includes('point-'));
+  const source = spec.slides[2].objects.find(item => item.kind === 'text' && item.id.includes('sources-'));
+  assert.equal(summaryPoints.length, 3);
+  assert.ok(summaryPoints[2].box.h >= 0.69);
+  assert.ok(summaryPoints[2].box.y + summaryPoints[2].box.h < 6.62);
+  assert.equal(closingPoints.length, 2);
+  assert.ok(closingPoints[1].box.h >= 0.54);
+  assert.ok(closingPoints[1].box.y + closingPoints[1].box.h < source.box.y);
+});
+
 test('image-led and case-study layouts retain native text and report missing imagery', () => {
   const p = validatePlan(plan([
     slide('opening', 'photo', { visualPrompt: 'Original photograph of a public library reading room' }),

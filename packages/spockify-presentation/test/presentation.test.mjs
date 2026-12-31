@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSpec, validateSpec } from '../src/spec.mjs';
 import { buildPresentation } from '../src/render.mjs';
-import { inspectPptx } from '../src/qa.mjs';
+import { inspectPptx, renderPreview } from '../src/qa.mjs';
+import { renderedTextReview } from '../src/rendered-text-review.mjs';
 import { compilePlan } from '../src/layout.mjs';
 import JSZip from 'jszip';
 
@@ -84,4 +85,27 @@ test('copied specification and assets rebuild outside source checkout', async ()
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('actual PDF text bounds reveal overflow and clear after the native box is enlarged', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-rendered-text-'));
+  try {
+    const { spec } = loadSpec(example);
+    spec.slides = [{ id: 'check', title: 'Geometry check', purpose: 'Check the rendered text', notes: 'A controlled layout defect', objects: [
+      { id: 'long-copy', kind: 'text', text: 'A privacy review and stop condition are required before the fictional pilot can proceed with digital intake.', size: 22,
+        box: { x: 1, y: 2, w: 4.5, h: 0.3 } },
+    ] }];
+    const first = path.join(dir, 'overflow.pptx');
+    await buildPresentation(spec, dir, first);
+    const overflow = renderedTextReview(spec, renderPreview(first, dir, 1).pdfFile);
+    assert.equal(overflow.matched, 1);
+    assert.ok(overflow.issues.some(issue => issue.problem.includes('long-copy rendered text extends')));
+    spec.slides[0].objects[0].box.h = 1.8;
+    const second = path.join(dir, 'corrected.pptx');
+    await buildPresentation(spec, dir, second);
+    const corrected = renderedTextReview(spec, renderPreview(second, dir, 1).pdfFile);
+    assert.equal(corrected.matched, 1);
+    assert.deepEqual(corrected.issues, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

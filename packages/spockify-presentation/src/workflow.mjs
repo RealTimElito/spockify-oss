@@ -6,6 +6,7 @@ import { compilePlan } from './layout.mjs';
 import { buildPresentation } from './render.mjs';
 import { inspectPptx, renderPreview, writeManifest } from './qa.mjs';
 import { deterministicReview, editorialReview, visualReview } from './review.mjs';
+import { renderedTextReview } from './rendered-text-review.mjs';
 import { briefRequestsImage, imageRequestForSlide } from './image-direction.mjs';
 import { ingestSources, ingestCoverImage, sourceBrief } from './sources.mjs';
 
@@ -199,8 +200,10 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         writeJson(path.join(passDir, 'visual-review.json'), { status: 'unavailable', reason: error.message });
         visual = { issues: [], unavailable: true };
       }
-      const deterministic = deterministicReview(plan, spec, checks, groundedBrief);
-      writeJson(path.join(passDir, 'deterministic-review.json'), { issues: deterministic });
+      const renderedText = renderedTextReview(spec, preview.pdfFile);
+      writeJson(path.join(passDir, 'rendered-text-review.json'), renderedText);
+      const deterministic = [...deterministicReview(plan, spec, checks, groundedBrief, renderedText), ...renderedText.issues];
+      writeJson(path.join(passDir, 'deterministic-review.json'), { issues: deterministic, renderedText: { matched: renderedText.matched, eligible: renderedText.eligible } });
       const issues = [...editorial.issues, ...visual.issues, ...deterministic];
       const actionableIssues = [...editorial.issues, ...deterministic, ...(visionQualified ? visual.issues : [])];
       const manifest = writeManifest(passDir, path.join(passDir, 'specification.json'), pptxFile, preview, checks, null,
