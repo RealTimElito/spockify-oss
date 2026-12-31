@@ -145,6 +145,19 @@ test('a nested illustration prompt survives a retry for missing speaker notes', 
   assert.equal(result.plan.slides[0].illustration, undefined);
 });
 
+test('outline-only comparison metadata cannot invalidate a valid detailed comparison', async () => {
+  const comparison = { leftLabel: 'Pilot', leftPoints: ['Bounded scope'], rightLabel: 'Broad rollout', rightPoints: ['Higher reach'] };
+  const p = plan([slide('opening', 'cover'), slide('choice', 'comparison', { comparison }), slide('decision', 'closing')]);
+  p.slides[1].comparison = [{ scenario: 'Pilot' }, { scenario: 'Broad rollout' }];
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(slide => slide.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: [], ...(item.id === 'choice' ? { comparison } : {}) } : p), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation comparing a bounded pilot with a broad rollout.');
+  assert.deepEqual(result.plan.slides[1].comparison, comparison);
+});
+
 test('image adapter requests the selected size and records actual PNG dimensions', { skip: !magickAvailable }, async () => {
   const generated = spawnSync('magick', ['-size', '220x180', 'plasma:fractal', 'png:-'], { maxBuffer: 8_000_000 });
   assert.equal(generated.status, 0);

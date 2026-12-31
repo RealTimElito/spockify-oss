@@ -228,7 +228,8 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         if (unsupported) throw new Error(`Slide ${slide.id} contains unsupported number: ${unsupported}`);
         const guarantee = prohibitedGuarantee(candidate, brief);
         if (guarantee) throw new Error(`Slide ${slide.id} contains unsupported guarantee: ${String(guarantee).slice(0, 130)}`);
-        validatePlan({ ...outline, slides: [slide, slide, candidate].map((s, i) => ({ ...s, id: `check-${i}`, layout: i === 2 ? s.layout : 'editorial', points: s.points ?? [], notes: s.notes ?? 'Speaker note pending.', sources: s.sources ?? [] })) });
+        const fixture = id => ({ id, title: 'Placeholder', message: 'Placeholder', layout: 'editorial', points: [], notes: 'Speaker note pending.', sources: [] });
+        validatePlan({ ...outline, slides: [fixture('check-0'), fixture('check-1'), { ...candidate, id: 'check-2' }] });
         detail = candidate;
         break;
       } catch (error) { detail = { error: error.message }; if (attempt === 2) throw error; }
