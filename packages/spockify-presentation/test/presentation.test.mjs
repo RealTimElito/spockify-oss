@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { loadSpec, validateSpec } from '../src/spec.mjs';
 import { buildPresentation } from '../src/render.mjs';
 import { inspectPptx, renderPreview } from '../src/qa.mjs';
-import { renderedTextReview } from '../src/rendered-text-review.mjs';
+import { renderedTextReview, shrinkOverflowingText } from '../src/rendered-text-review.mjs';
 import { deterministicReview } from '../src/review.mjs';
 import { compilePlan } from '../src/layout.mjs';
 import JSZip from 'jszip';
@@ -146,6 +146,46 @@ test('actual PDF text bounds reveal overflow and clear after the native box is e
     const corrected = renderedTextReview(spec, renderPreview(second, dir, 1).pdfFile);
     assert.equal(corrected.matched, 1);
     assert.deepEqual(corrected.issues, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('rendered text matches the nearby repeated phrase in a wide native box', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-repeated-text-'));
+  try {
+    const { spec } = loadSpec(example);
+    spec.slides = [{ id: 'repeated', title: 'Repeated phrase', purpose: 'Match actual placement', notes: 'Synthetic control', objects: [
+      { id: 'headline', kind: 'text', text: '25% cost savings', size: 30, box: { x: 0.8, y: 1, w: 11, h: 0.7 } },
+      { id: 'bullet', kind: 'text', text: '25% cost savings', size: 21, box: { x: 1, y: 4.5, w: 11.2, h: 0.7 } },
+    ] }];
+    const pptx = path.join(dir, 'repeated.pptx');
+    await buildPresentation(spec, dir, pptx);
+    const review = renderedTextReview(spec, renderPreview(pptx, dir, 1).pdfFile);
+    assert.equal(review.matched, 2);
+    assert.deepEqual(review.issues, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('native text correction re-renders and clears a real PDF overflow', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-auto-text-correction-'));
+  try {
+    const { spec } = loadSpec(example);
+    spec.slides = [{ id: 'correction', title: 'Decision', purpose: 'Correct native text', notes: 'Synthetic control', objects: [
+      { id: 'decision-message', kind: 'text', text: 'Approve phased launch of the digital intake pilot across five city departments, establish an oversight committee to monitor progress and risk thresholds, and implement a pause protocol if any risk threshold is exceeded.',
+        size: 27, box: { x: 0.74, y: 1.86, w: 11.7, h: 1.4 } },
+    ] }];
+    const beforeFile = path.join(dir, 'before.pptx');
+    await buildPresentation(spec, dir, beforeFile);
+    const before = renderedTextReview(spec, renderPreview(beforeFile, dir, 1).pdfFile);
+    assert.ok(before.issues.some(issue => issue.objectId === 'decision-message'));
+    const changes = shrinkOverflowingText(spec, before);
+    assert.equal(changes.length, 1);
+    const afterFile = path.join(dir, 'after.pptx');
+    await buildPresentation(spec, dir, afterFile);
+    const after = renderedTextReview(spec, renderPreview(afterFile, dir, 1).pdfFile);
+    assert.equal(after.matched, after.eligible);
+    assert.deepEqual(after.issues, []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

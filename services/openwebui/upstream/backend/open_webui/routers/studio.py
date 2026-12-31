@@ -1,6 +1,7 @@
 """Authenticated OpenWebUI proxy for the optional Studio presentation worker."""
 
 import os
+import re
 
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -14,6 +15,32 @@ router = APIRouter()
 
 def configured() -> bool:
     return bool(os.environ.get('SPOCKIFY_STUDIO_URL') and os.environ.get('SPOCKIFY_STUDIO_SERVICE_TOKEN'))
+
+
+def native_tool_intent(messages: list[dict], model_id: str) -> bool:
+    """Use native tools for ordinary Studio requests on known tool-capable routes."""
+    if not re.match(r'^(?:gpt-oss(?:[-:]|$)|spockify-auto$)', model_id, re.I):
+        return False
+    last_user = next((message for message in reversed(messages) if message.get('role') == 'user'), None)
+    if not last_user:
+        return False
+    content = last_user.get('content', '')
+    if isinstance(content, list):
+        content = ' '.join(part.get('text', '') for part in content if isinstance(part, dict))
+    if not isinstance(content, str):
+        return False
+    return bool(
+        re.search(r'\b(?:presentation|powerpoint|pptx|slides?|deck|bildspel|bilderna)\b', content, re.I)
+        and re.search(r'\b(?:create|make|build|generate|prepare|produce|design|revise|edit|update|change|add|remove|download|retrieve|get|show|skapa|gör|bygg|generera|ändra|uppdatera|visa|ladda ner)\b', content, re.I)
+    )
+
+
+def native_tools_for_chat(form_data: dict, model_id: str) -> bool:
+    """Handle both new-chat user_message and follow-up messages payloads."""
+    if not configured() or (form_data.get('params') or {}).get('function_calling') not in (None, 'default'):
+        return False
+    messages = form_data.get('messages') or [form_data.get('user_message') or form_data.get('parent_message') or {}]
+    return native_tool_intent(messages, model_id)
 
 
 async def forward(method: str, route: str, user_id: str, payload: dict | None = None):

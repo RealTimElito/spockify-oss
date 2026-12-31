@@ -286,36 +286,24 @@ async def fetch_url(
 # =============================================================================
 
 
-async def _studio_wait(job_id: str, user_id: str, target_version: int, event_emitter=None) -> str:
-    last_event = None
-    deadline = time.monotonic() + 900
-    while time.monotonic() < deadline:
-        state = await _studio_forward('GET', f'/jobs/{job_id}', user_id)
-        if state.get('version') != target_version:
-            await asyncio.sleep(2)
-            continue
-        event = state.get('events', [])[-1] if state.get('events') else None
-        marker = json.dumps(event, sort_keys=True) if event else state.get('stage')
-        if event_emitter and marker != last_event:
-            last_event = marker
-            await event_emitter({'type': 'status', 'data': {
-                'action': 'studio_presentation',
-                'description': str(state.get('stage', 'Preparing presentation')).replace('-', ' ').capitalize(),
-                'done': state.get('status') in ('accepted', 'partial', 'failed', 'interrupted'),
-            }})
-        if state.get('status') in ('accepted', 'partial', 'failed', 'interrupted'):
-            if state['status'] in ('failed', 'interrupted'):
-                return json.dumps({'job_id': job_id, 'status': state['status'], 'stage': state.get('stage'),
-                                   'available_version': state.get('availableVersion'), 'limitations': state.get('limitations', [])})
-            return json.dumps({
-                'job_id': job_id, 'status': state['status'], 'accepted': state.get('accepted', False),
-                'version': target_version,
-                'pptx_url': f'/api/v1/studio/jobs/{job_id}/files/pptx?version={target_version}',
-                'pdf_url': f'/api/v1/studio/jobs/{job_id}/files/pdf?version={target_version}',
-                'limitations': state.get('limitations', []),
-            }, ensure_ascii=False)
-        await asyncio.sleep(2)
-    return json.dumps({'job_id': job_id, 'status': 'running', 'message': 'Studio continues in the background. Ask for the presentation status using this project ID.'})
+def _studio_user_text(messages: list[dict] | None, fallback: str) -> str:
+    """Keep the user's actual brief; a tool-calling model may invent facts in its arguments."""
+    user = next((item for item in reversed(messages or []) if item.get('role') == 'user'), None)
+    if not user:
+        return fallback
+    content = user.get('content', '')
+    if isinstance(content, list):
+        content = ' '.join(part.get('text', '') for part in content if isinstance(part, dict))
+    return content.strip() if isinstance(content, str) and content.strip() else fallback
+
+
+def _studio_links(job_id: str, version: int, request: Request | None) -> dict:
+    origin = str(request.base_url).rstrip('/') if request else ''
+    route = f'/api/v1/studio/jobs/{job_id}/files'
+    return {
+        'pptx_url': f'{origin}{route}/pptx?version={version}',
+        'pdf_url': f'{origin}{route}/pdf?version={version}',
+    }
 
 
 async def _studio_attached_inputs(metadata: dict | None, user_id: str) -> tuple[list[dict], dict | None]:
@@ -361,9 +349,11 @@ async def _studio_attached_inputs(metadata: dict | None, user_id: str) -> tuple[
 
 async def create_presentation(
     brief: str,
+    __request__: Request = None,
     __user__: dict = None,
     __event_emitter__: callable = None,
     __metadata__: dict = None,
+    __messages__: list[dict] = None,
 ) -> str:
     """Create an editable professional PowerPoint from an ordinary presentation brief.
 
@@ -375,8 +365,12 @@ async def create_presentation(
         return json.dumps({'error': 'Authenticated user context is required'})
     try:
         sources, cover_image = await _studio_attached_inputs(__metadata__, user_id)
-        created = await _studio_forward('POST', '/jobs', user_id, {'brief': brief, 'sources': sources, 'coverImage': cover_image})
-        return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
+        original_message = (__metadata__ or {}).get('user_message')
+        original_messages = [original_message] if isinstance(original_message, dict) else __messages__
+        created = await _studio_forward('POST', '/jobs', user_id, {'brief': _studio_user_text(original_messages, brief), 'sources': sources, 'coverImage': cover_image})
+        return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
+                           'message': 'Generation is running. The links become downloadable when the job finishes. Use get_presentation to check status.',
+                           **_studio_links(created['id'], created['version'], __request__)}, ensure_ascii=False)
     except Exception as error:
         log.warning('Studio create failed: %s', error)
         return json.dumps({'error': str(error)[:300]})
@@ -385,9 +379,11 @@ async def create_presentation(
 async def revise_presentation(
     job_id: str,
     request: str,
+    __request__: Request = None,
     __user__: dict = None,
     __event_emitter__: callable = None,
     __metadata__: dict = None,
+    __messages__: list[dict] = None,
 ) -> str:
     """Revise a Studio PowerPoint project created in this conversation.
 
@@ -400,8 +396,12 @@ async def revise_presentation(
         return json.dumps({'error': 'Authenticated user context is required'})
     try:
         sources, cover_image = await _studio_attached_inputs(__metadata__, user_id)
-        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': request, 'sources': sources, 'coverImage': cover_image})
-        return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
+        original_message = (__metadata__ or {}).get('user_message')
+        original_messages = [original_message] if isinstance(original_message, dict) else __messages__
+        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': _studio_user_text(original_messages, request), 'sources': sources, 'coverImage': cover_image})
+        return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
+                           'message': 'Revision is running. The links become downloadable when the job finishes. Use get_presentation to check status.',
+                           **_studio_links(created['id'], created['version'], __request__)}, ensure_ascii=False)
     except Exception as error:
         log.warning('Studio revision failed: %s', error)
         return json.dumps({'error': str(error)[:300]})
@@ -410,6 +410,7 @@ async def revise_presentation(
 async def get_presentation(
     job_id: str,
     version: int = 0,
+    __request__: Request = None,
     __user__: dict = None,
 ) -> str:
     """Retrieve the status and download links for a previously created Studio presentation.
@@ -435,8 +436,7 @@ async def get_presentation(
             (item for item in reversed(versions) if item.get('files')), None)
         if ready:
             result['available_version'] = ready['version']
-            result['pptx_url'] = f'/api/v1/studio/jobs/{job_id}/files/pptx?version={ready["version"]}'
-            result['pdf_url'] = f'/api/v1/studio/jobs/{job_id}/files/pdf?version={ready["version"]}'
+            result.update(_studio_links(job_id, ready['version'], __request__))
         elif version:
             result['error'] = 'Requested Studio version has no completed files'
         return json.dumps(result, ensure_ascii=False)

@@ -6,7 +6,7 @@ import { compilePlan } from './layout.mjs';
 import { buildPresentation } from './render.mjs';
 import { inspectPptx, renderPreview, writeManifest } from './qa.mjs';
 import { deterministicReview, editorialReview, visualReview } from './review.mjs';
-import { renderedTextReview } from './rendered-text-review.mjs';
+import { renderedTextReview, shrinkOverflowingText } from './rendered-text-review.mjs';
 import { briefRequestsImage, imageRequestForSlide } from './image-direction.mjs';
 import { ingestSources, ingestCoverImage, sourceBrief } from './sources.mjs';
 
@@ -174,7 +174,7 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         stage('building-slides', { pass: pass + 1 });
         await buildPresentation(spec, passDir, pptxFile);
       }
-      const checks = await inspectPptx(pptxFile, spec.slides.length, spec);
+      let checks = await inspectPptx(pptxFile, spec.slides.length, spec);
       let preview;
       if (reuseRendered) {
         const slidesDir = path.join(passDir, 'slides');
@@ -184,6 +184,29 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       } else {
         stage('rendering-slides', { pass: pass + 1 });
         preview = renderPreview(pptxFile, passDir, spec.slides.length);
+      }
+      let renderedText = renderedTextReview(spec, preview.pdfFile);
+      const originalSpec = structuredClone(spec);
+      const changes = shrinkOverflowingText(spec, renderedText);
+      if (changes.length) {
+        stage('correcting-native-text-layout', { pass: pass + 1, changes });
+        writeJson(path.join(passDir, 'specification.json'), spec);
+        await buildPresentation(spec, passDir, pptxFile);
+        preview = renderPreview(pptxFile, passDir, spec.slides.length);
+        const verified = renderedTextReview(spec, preview.pdfFile);
+        const severity = result => result.issues.reduce((sum, item) => sum + item.excessPt, 0);
+        const accepted = verified.matched >= renderedText.matched && severity(verified) < severity(renderedText);
+        writeJson(path.join(passDir, 'native-text-correction.json'), { changes, accepted,
+          before: renderedText.issues, after: verified.issues, method: 'Re-rendered PPTX and independently checked PDF text bounds' });
+        if (accepted) {
+          renderedText = verified;
+          checks = await inspectPptx(pptxFile, spec.slides.length, spec);
+        } else {
+          Object.assign(spec, originalSpec);
+          writeJson(path.join(passDir, 'specification.json'), spec);
+          await buildPresentation(spec, passDir, pptxFile);
+          preview = renderPreview(pptxFile, passDir, spec.slides.length);
+        }
       }
       stage('editorial-review', { pass: pass + 1 });
       const editorial = await editorialReview(model, groundedBrief, plan, scope => stage('editorial-review', { pass: pass + 1, completed: scope }));
@@ -200,7 +223,6 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         writeJson(path.join(passDir, 'visual-review.json'), { status: 'unavailable', reason: error.message });
         visual = { issues: [], unavailable: true };
       }
-      const renderedText = renderedTextReview(spec, preview.pdfFile);
       writeJson(path.join(passDir, 'rendered-text-review.json'), renderedText);
       const renderedTextVerified = renderedText.matched === renderedText.eligible;
       if (!renderedTextVerified && !state.limitations.some(item => item.stage === 'rendered-text-review'))

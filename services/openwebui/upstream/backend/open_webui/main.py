@@ -1742,6 +1742,7 @@ async def chat_completion(
             **default_model_params,
             **(model_info.params.model_dump() if model_info and model_info.params else {}),
         }
+        studio_native_tools = studio.native_tools_for_chat(form_data, model_id or '')
 
         # Check base model existence for custom models
         if model_info and model_info.base_model_id:
@@ -1831,6 +1832,7 @@ async def chat_completion(
                     if (
                         form_data.get('params', {}).get('function_calling') == 'native'
                         or model_info_params.get('function_calling') == 'native'
+                        or studio_native_tools
                     )
                     else 'default'
                 ),
