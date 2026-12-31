@@ -57,6 +57,7 @@ import {
   type ThinkingMode,
 } from '../thinking';
 import { Frame, truncate, visLen } from './draw';
+import { studioPlanningModel } from './studioModel';
 import {
   createInputParser,
   enterAltScreen,
@@ -720,7 +721,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
       const directOllama = /:11434\/?$/.test(sessionBaseUrl);
       const base = directOllama ? sessionBaseUrl : liteLlmBaseForApi(sessionBaseUrl);
       const args = isRebuild ? ['rebuild', projectDir] : isRevision ? ['revise', projectDir, brief] : ['create', brief, projectDir];
-      args.push('--base-url', base, '--model', apiModel, '--transport', directOllama ? 'ollama' : 'openai');
+      args.push('--base-url', base, '--model', studioPlanningModel(apiModel, directOllama), '--transport', directOllama ? 'ollama' : 'openai');
       if (studioSourceFile && !isRebuild) args.push('--source-file', studioSourceFile);
       if (studioCoverImage && !isRebuild) args.push('--cover-image', studioCoverImage);
       running = true;
