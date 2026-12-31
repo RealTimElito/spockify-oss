@@ -41,19 +41,21 @@ function diagram(writer, slide, theme, layout, language) {
   if (labels.length < 2) throw new Error(`Slide ${slide.id} requires at least two diagram stages`);
   const count = labels.length;
   const gap = layout === 'architecture' ? 0.42 : 0.35;
-  const width = Math.min(2.4, (11.85 - (count - 1) * gap) / count);
+  const preferredWidth = count === 2 ? 4.2 : count === 3 ? 3.65 : count === 4 ? 2.65 : 2.1;
+  const width = Math.min(preferredWidth, (11.85 - (count - 1) * gap) / count);
   const total = count * width + (count - 1) * gap;
   const left = (13.333 - total) / 2;
-  const y = layout === 'architecture' ? 2.45 : 3.03;
+  const y = layout === 'architecture' ? 2.42 : 2.62;
+  const height = 1.55;
   const nodes = labels.map((label, index) => ({ id: `step-${index + 1}`, text: label,
-    box: { x: left + index * (width + gap), y, w: width, h: layout === 'architecture' ? 1.3 : 1.15 },
-    fill: theme.background, border: theme.accent, size: count > 4 ? 13 : 16 }));
-  writer.objects.push({ id: writer.id('diagram'), kind: 'diagram', box: { x: left, y, w: total, h: 1.3 }, nodes,
+    box: { x: left + index * (width + gap), y, w: width, h: height },
+    fill: theme.background, border: theme.accent, size: count > 4 ? 14 : count === 4 ? 17 : count === 3 ? 18 : 21 }));
+  writer.objects.push({ id: writer.id('diagram'), kind: 'diagram', box: { x: left, y, w: total, h: height }, nodes,
     edges: nodes.slice(0, -1).map((node, index) => ({ from: node.id, to: nodes[index + 1].id })) });
   if (layout === 'timeline' || layout === 'roadmap') {
-    writer.text('phase-caption', layout === 'timeline' ? (language === 'sv' ? 'TIDSLINJE' : 'SEQUENCE') : (language === 'sv' ? 'GENOMFÖRANDE' : 'IMPLEMENTATION PATH'), left, 2.38, total, 0.3, 10, { bold: true, color: theme.accent });
+    writer.text('phase-caption', layout === 'timeline' ? (language === 'sv' ? 'TIDSLINJE' : 'SEQUENCE') : (language === 'sv' ? 'GENOMFÖRANDE' : 'IMPLEMENTATION PATH'), left, 2.2, total, 0.3, 10, { bold: true, color: theme.accent });
   }
-  writer.text('diagram-message', slide.message, 0.88, 5.1, 11.6, 0.95, 23, { bold: true });
+  writer.text('diagram-message', slide.message, 0.88, 4.85, 11.6, 1.08, 23, { bold: true });
 }
 
 export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
@@ -107,8 +109,11 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
       w.points(slide.points, 9.48, 4.5, 3.0, { size: 14, gap: 0.72, limit: 2 });
       w.source();
     } else if (['table', 'risk'].includes(slide.layout) && slide.table) {
-      w.text('table-message', slide.message, 0.72, 1.72, 11.9, 0.7, 22, { bold: true });
-      w.objects.push({ id: w.id('table'), kind: 'table', rows: slide.table, box: { x: 0.73, y: 2.58, w: 11.88, h: Math.min(3.82, slide.table.length * 0.58) }, fontSize: slide.table.length > 7 ? 12.5 : slide.table.length > 6 ? 13.5 : 15 });
+      const longMessage = slide.message.length > 115;
+      w.text('table-message', slide.message, 0.72, longMessage ? 1.58 : 1.72, 11.9, longMessage ? 1.08 : 0.7, longMessage ? 18 : 22, { bold: true });
+      w.objects.push({ id: w.id('table'), kind: 'table', rows: slide.table,
+        box: { x: 0.73, y: longMessage ? 2.83 : 2.58, w: 11.88, h: Math.min(longMessage ? 3.52 : 3.82, slide.table.length * 0.58) },
+        fontSize: slide.table.length > 7 ? 12.5 : slide.table.length > 6 ? 13.5 : 15 });
       w.source();
     } else if (slide.layout === 'comparison') {
       const half = Math.ceil(slide.points.length / 2);
