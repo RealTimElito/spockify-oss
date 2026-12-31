@@ -97,6 +97,34 @@ test('image request detection respects explicit negation and text-free image ins
   assert.equal(briefRequestsImage('Create an eight-slide analytical deck with native charts and a table.'), false);
 });
 
+test('requested original illustration needs a generation prompt and invalidates a stale cover checkpoint', async () => {
+  const p = plan([slide('opening', 'cover'), slide('context', 'editorial'), slide('decision', 'closing')]);
+  p.slides[0].image = 'imaginary-cover.jpg';
+  const brief = 'Create a presentation about a fictional pilot. Use an original illustration of a person using digital service.';
+  let coverCalls = 0;
+  let checkpoint;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    if (!match) return { content: JSON.stringify(p), receipt: { model: 'test' } };
+    const item = p.slides.find(slide => slide.id === JSON.parse(match[1]).id);
+    if (item.id === 'opening') {
+      coverCalls++;
+      assert.match(user, /Include visualPrompt/);
+    }
+    return { content: JSON.stringify({ points: item.points, notes: item.notes, sources: [], ...(item.id === 'opening' && coverCalls > 1 ? { visualPrompt: 'A resident and a municipal worker using a digital service together', visualKind: 'illustration' } : {}) }), receipt: { model: 'test' } };
+  } };
+  const first = await planPresentation(fake, brief, { onCheckpoint: value => { checkpoint = value; } });
+  assert.equal(coverCalls, 2);
+  assert.equal(first.plan.slides[0].image, undefined);
+  assert.match(first.plan.slides[0].visualPrompt, /resident/);
+  delete checkpoint.slides[0].visualPrompt;
+  coverCalls = 1;
+  const resumed = await planPresentation(fake, brief, { checkpoint });
+  assert.ok(coverCalls > 1);
+  assert.match(resumed.plan.slides[0].visualPrompt, /resident/);
+});
+
 test('image adapter requests the selected size and records actual PNG dimensions', { skip: !magickAvailable }, async () => {
   const generated = spawnSync('magick', ['-size', '220x180', 'plasma:fractal', 'png:-'], { maxBuffer: 8_000_000 });
   assert.equal(generated.status, 0);

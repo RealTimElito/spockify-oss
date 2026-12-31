@@ -1,5 +1,6 @@
 import { parseModelJson } from './model.mjs';
 import crypto from 'node:crypto';
+import { briefRequestsImage } from './image-direction.mjs';
 
 const layouts = new Set(['cover', 'editorial', 'summary', 'comparison', 'process', 'architecture', 'timeline', 'roadmap', 'chart', 'table', 'risk', 'case-study', 'photo', 'section', 'closing']);
 const requiredLayoutsForBrief = brief => [
@@ -129,6 +130,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
   const validCachedSlide = (candidate, outlineSlide) => {
     try {
       if (!candidate || ['id', 'title', 'message', 'layout'].some(key => candidate[key] !== outlineSlide[key])) return false;
+      if (briefRequestsImage(brief) && outlineSlide.id === outline.slides[0].id && !candidate.visualPrompt) return false;
       if (candidate.sources?.some(source => !sourceIsGrounded(source, brief)) || !chartValuesGrounded(candidate, brief) || unqualifiedNumber(candidate, brief) || prohibitedGuarantee(candidate, brief)) return false;
       if (['architecture', 'process', 'timeline', 'roadmap'].includes(candidate.layout) && !candidate.diagram?.nodes) return false;
       if (['table', 'risk'].includes(candidate.layout) && !candidate.table) return false;
@@ -170,6 +172,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
     }
     const system = `You are the content editor for one slide of a coherent presentation. Return only JSON with points (array of 0–6 concise strings), notes (specific helpful speaker notes as one string), sources (array of exact source labels or URLs actually supplied in the brief, otherwise empty). Points add evidence, implications or actions; they do not restate the title or message. Notes may guide the presenter but audience-facing fields must never mention editability, presentation mechanics, diagram/chart descriptions or speaker notes. Use the outline language consistently in titles, labels, points and notes. A chart's message must state the analytical takeaway, not "chart comparing X and Y". Optional fields only when truly useful: diagram:{nodes:[2–6 short strings]}, table:[[strings]] with 2–8 rows, chart:{type:"bar|line|doughnut",labels:[strings],values:[numbers],unit:string} only with real supplied data and a source, visualPrompt:string for an image that materially helps, visualKind:"photo|illustration|conceptual" when visualPrompt is present. Describe a specific image subject in visualPrompt, not slide text or an editable diagram. Choose a photo for a real-world scene, illustration for a drawn scene, or conceptual for a visual metaphor. Native diagrams, charts and tables take priority when they explain data or structure better. Photo layouts require a concrete visualPrompt, and text remains native PowerPoint text over the image. If the original brief explicitly requests an illustration or photo, provide a concrete visualPrompt on the cover or most suitable editorial slide. For comparison slides include comparison:{leftLabel:string,leftPoints:string[],rightLabel:string,rightPoints:string[]}; compare two real alternatives, not unrelated features. For architecture/process/timeline/roadmap slides include diagram. For table/risk slides include table; a risk or evidence-limit table should name the risk/limit and response rather than repeat a previous numeric data table. For cover/closing slides focus on message. Do not invent a source, number, guarantee or quotation. Do not invent timeline lengths or success metrics; if useful, call them proposed targets. No markdown.`;
     const user = `Original brief: ${brief}\nNarrative: ${outline.narrative}\nSlide ${index + 1} of ${outline.slides.length}: ${JSON.stringify(slide)}\nPrevious slide titles: ${slides.map(item => item.title).join('; ')}${noNumericEvidence ? '\nThe brief supplies no numeric measurements. Use qualitative conditions and avoid all percentages, numeric thresholds and time estimates.' : ''}`;
+    const imageRequired = index === 0 && briefRequestsImage(brief);
     let detail;
     for (let attempt = 0; attempt < 3; attempt++) {
       const requiredForLayout = ['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout)
@@ -177,6 +180,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         : ['table', 'risk'].includes(slide.layout) ? 'Include table with a header and at least one data row.'
           : slide.layout === 'chart' ? 'Include sourced chart data with the exact values supplied in the brief.'
             : slide.layout === 'comparison' ? 'Include comparison with two real alternatives and their points.' : '';
+      const requiredImage = imageRequired ? 'The brief explicitly requests an original image. Include visualPrompt describing the image subject and visualKind; an image filename or path is not a generation prompt.' : '';
       const guidance = detail?.error?.includes('unsupported number')
         ? noNumericEvidence
           ? `The brief supplies no numeric measurements. No digits, percentages, numeric thresholds or time estimates anywhere in this JSON, including points, table cells, diagram nodes and speaker notes. State qualitative stop conditions from the brief instead. ${requiredForLayout} Do not copy the previous response.`
@@ -186,7 +190,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         : /invalid points/i.test(detail?.error ?? '')
           ? `The previous response used too many or overly long points. Return at most 6 concise distinct points, each under 220 characters. Put process stages in diagram.nodes instead of making a bullet for every stage. ${requiredForLayout}`
           : `Previous response was invalid: ${detail?.error}. Return only required JSON fields. Keep points to at most 6 concise items. ${requiredForLayout}`;
-      const response = await model.complete([{ role: 'system', content: system }, { role: 'user', content: attempt ? `${user}\n${guidance}` : user }], { maxTokens: 1600, temperature: 0.2 });
+      const response = await model.complete([{ role: 'system', content: system }, { role: 'user', content: `${user}\n${requiredImage}${attempt ? `\n${guidance}` : ''}` }], { maxTokens: 1600, temperature: 0.2 });
       onCall?.({ stage: 'slide-detail', slideId: slide.id, attempt: attempt + 1, content: response.content, receipt: response.receipt });
       receipts.push({ stage: 'slide-detail', slideId: slide.id, ...response.receipt });
       try {
@@ -203,6 +207,8 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         if (slide.layout !== 'comparison') delete detail.comparison;
         if (typeof detail.visualPrompt !== 'string' || !detail.visualPrompt.trim()) delete detail.visualPrompt;
         if (!detail.visualPrompt || !['photo', 'illustration', 'conceptual'].includes(detail.visualKind)) delete detail.visualKind;
+        delete detail.image;
+        if (imageRequired && !detail.visualPrompt) throw new Error('Requested original image requires a concrete visualPrompt, not an image filename');
         if (!Array.isArray(detail.points) || typeof detail.notes !== 'string' || !detail.notes.trim() || !Array.isArray(detail.sources)) throw new Error(`Slide ${slide.id} detail needs points, notes and sources`);
         if (detail.sources.some(source => typeof source !== 'string' || !sourceIsGrounded(source, brief))) throw new Error(`Slide ${slide.id} cites a source absent from the user brief`);
         if (['table', 'risk'].includes(slide.layout) && !detail.table) throw new Error(`${slide.layout} slide needs a native table`);
@@ -210,6 +216,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         if (slide.layout === 'comparison' && !detail.comparison) throw new Error('Comparison slide needs two explicit alternatives');
         if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout) && !detail.diagram?.nodes) throw new Error(`${slide.layout} slide needs diagram nodes`);
         const candidate = { ...slide, ...detail, id: slide.id, title: slide.title, message: slide.message };
+        delete candidate.image;
         if (!chartValuesGrounded(candidate, brief)) throw new Error(`Slide ${slide.id} chart contains numbers not supplied in the brief`);
         const unsupported = unqualifiedNumber(candidate, brief);
         if (unsupported) throw new Error(`Slide ${slide.id} contains unsupported number: ${unsupported}`);
