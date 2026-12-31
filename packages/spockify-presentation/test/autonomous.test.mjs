@@ -427,6 +427,15 @@ test('Swedish visible English role labels and generic closing titles trigger cor
   assert.ok(issues.some(issue => issue.slideId === 'decision' && issue.problem.includes('Generic slide title')));
 });
 
+test('risk-table production copy is not accepted as the audience takeaway', () => {
+  const swedish = validatePlan({ ...plan([
+    slide('opening', 'cover'),
+    slide('risks', 'risk', { message: 'Risktabell med åtgärder och ansvariga.', table: [['Risk', 'Åtgärd'], ['Fel vägledning', 'Mänsklig granskning']] }),
+    slide('decision', 'closing'),
+  ]), language: 'sv' });
+  assert.ok(audienceCopyIssues(swedish).some(issue => issue.slideId === 'risks' && issue.problem.includes('names the risk table')));
+});
+
 test('unsupported numbers are flagged before acceptance', () => {
   const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'summary', { points: ['Success improves by 30%'] }), slide('c', 'closing')]));
   const { spec } = compilePlan(p);
