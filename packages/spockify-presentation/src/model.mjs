@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 
 const trim = value => String(value ?? '').replace(/\/+$/, '');
 
@@ -56,22 +57,24 @@ export class StudioImageClient {
     this.baseUrl = trim(baseUrl); this.apiKey = apiKey; this.model = model; this.timeoutMs = timeoutMs;
   }
 
-  async generate(prompt, outputFile) {
+  async generate(prompt, outputFile, { size = '1024x1024' } = {}) {
     const started = Date.now();
     const url = `${this.baseUrl}/v1/images/generations`;
     const response = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(this.timeoutMs),
       headers: { 'content-type': 'application/json', ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}) },
-      body: JSON.stringify({ model: this.model, prompt, size: '1344x768', n: 1 }) });
+      body: JSON.stringify({ model: this.model, prompt, size, n: 1 }) });
     const body = await response.text();
     if (!response.ok) throw new Error(`Studio image model ${this.model} returned HTTP ${response.status}: ${body.slice(0, 400)}`);
     const parsed = JSON.parse(body);
     const b64 = parsed.data?.[0]?.b64_json;
     if (typeof b64 !== 'string') throw new Error('Studio image provider returned no b64_json image');
     const bytes = Buffer.from(b64, 'base64');
-    if (bytes.length > 20_000_000 || bytes.length < 1000 || bytes.subarray(0, 4).toString('hex') !== '89504e47') throw new Error('Studio image provider returned an invalid PNG');
+    if (bytes.length > 20_000_000 || bytes.length < 1000 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a' || bytes.toString('ascii', 12, 16) !== 'IHDR')
+      throw new Error('Studio image provider returned an invalid PNG');
     fs.writeFileSync(outputFile, bytes);
     return { provider: 'spockify-image-api', model: this.model, endpoint: url, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started,
-      bytes: bytes.length, prompt, outputFile };
+      bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), requestedSize: size,
+      actualSize: `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`, prompt, outputFile };
   }
 }
 

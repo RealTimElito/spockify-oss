@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { planPresentation } from './planner.mjs';
 import { compilePlan } from './layout.mjs';
 import { buildPresentation } from './render.mjs';
 import { inspectPptx, renderPreview, writeManifest } from './qa.mjs';
 import { deterministicReview, editorialReview, visualReview } from './review.mjs';
+import { imageRequestForSlide } from './image-direction.mjs';
 
 const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -60,7 +62,7 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
     fs.mkdirSync(assetDir, { recursive: true });
     const imageReceipts = [];
     const assetMap = {};
-    const assetPrompts = {};
+    const assetRequests = {};
     let reusablePass = null;
     if (resume && priorFailedPlanExists && priorDir && previous && JSON.stringify(plan) === JSON.stringify(previous)) {
       for (const name of fs.readdirSync(priorDir).filter(name => /^pass-\d+$/.test(name)).sort().reverse()) {
@@ -74,25 +76,29 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
     }
     async function ensureAssets(currentPlan) {
       for (const slide of currentPlan.slides.filter(item => item.visualPrompt)) {
-        if (assetPrompts[slide.id] === slide.visualPrompt && assetMap[slide.id]) continue;
+        const request = imageRequestForSlide(currentPlan, slide);
+        const requestKey = JSON.stringify(request);
+        if (assetRequests[slide.id] === requestKey && assetMap[slide.id]) continue;
         delete assetMap[slide.id];
         const file = path.join(assetDir, `${slide.id}.png`);
         const priorSlide = previous?.slides.find(item => item.id === slide.id);
         const priorFile = priorDir ? path.join(priorDir, 'assets', `${slide.id}.png`) : null;
-        if (priorSlide?.visualPrompt === slide.visualPrompt && priorFile && fs.existsSync(priorFile)) {
+        if (priorSlide && JSON.stringify(imageRequestForSlide(previous, priorSlide)) === requestKey && priorFile && fs.existsSync(priorFile)) {
           fs.copyFileSync(priorFile, file);
           assetMap[slide.id] = path.join('assets', `${slide.id}.png`);
-          assetPrompts[slide.id] = slide.visualPrompt;
-          imageReceipts.push({ slideId: slide.id, reusedFromVersion: version - 1, prompt: slide.visualPrompt });
+          assetRequests[slide.id] = requestKey;
+          const bytes = fs.readFileSync(file);
+          imageReceipts.push({ ...request, reusedFromVersion: priorVersion.version, outputFile: file,
+            sha256: crypto.createHash('sha256').update(bytes).digest('hex'), actualSize: `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}` });
           continue;
         }
         if (!imageModel) continue;
         stage('generating-illustrations', { slideId: slide.id });
         try {
-          const receipt = await imageModel.generate(slide.visualPrompt, file);
-          imageReceipts.push({ slideId: slide.id, ...receipt });
+          const receipt = await imageModel.generate(request.prompt, file, { size: request.size });
+          imageReceipts.push({ ...request, ...receipt });
           assetMap[slide.id] = path.join('assets', `${slide.id}.png`);
-          assetPrompts[slide.id] = slide.visualPrompt;
+          assetRequests[slide.id] = requestKey;
         } catch (error) {
           state.limitations.push({ stage: 'generating-illustrations', slideId: slide.id, reason: error.message });
         }

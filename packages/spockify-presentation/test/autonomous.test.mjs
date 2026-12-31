@@ -6,6 +6,8 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { validatePlan, planPresentation, requestedSlideCount } from '../src/planner.mjs';
 import { compilePlan } from '../src/layout.mjs';
+import { imageRequestForSlide } from '../src/image-direction.mjs';
+import { StudioImageClient } from '../src/model.mjs';
 import { audienceCopyIssues, deterministicReview } from '../src/review.mjs';
 import { runStudio } from '../src/workflow.mjs';
 import { createStudioServer } from '../src/server.mjs';
@@ -14,6 +16,7 @@ const slide = (id, layout, extra = {}) => ({ id, title: `${id} headline`, messag
   points: ['First implication', 'Second implication'], notes: `Explain ${id} with context.`, sources: [], ...extra });
 const plan = slides => ({ title: 'Distinct brief', audience: 'Executives', purpose: 'Decide a path',
   language: 'en', visualStyle: 'Scandinavian minimalism', narrative: 'Situation to decision', slides });
+const magickAvailable = !spawnSync('magick', ['--version'], { stdio: 'ignore' }).error;
 
 test('model plan compiles content-selected layouts into editable native objects', () => {
   const p = validatePlan(plan([
@@ -58,6 +61,52 @@ test('image-led and case-study layouts retain native text and report missing ima
   assert.deepEqual(supplied.missingAssets, []);
   assert.ok(supplied.spec.slides[0].objects.some(object => object.kind === 'image' && object.box.w === 13.333));
   assert.ok(supplied.spec.slides[1].objects.some(object => object.id.includes('case-message')));
+});
+
+test('image direction follows each slide composition and keeps text and data native', () => {
+  const p = validatePlan(plan([
+    slide('cover', 'cover', { visualPrompt: 'A snow-covered Nordic harbor at dawn', visualKind: 'photo' }),
+    slide('system', 'architecture', { diagram: { nodes: ['Input', 'Review'] } }),
+    slide('metaphor', 'editorial', { visualPrompt: 'A narrow bridge connecting two islands', visualKind: 'conceptual' }),
+    slide('scene', 'photo', { visualPrompt: 'A public library reading room', visualKind: 'photo' }),
+  ]));
+  const cover = imageRequestForSlide(p, p.slides[0]);
+  const metaphor = imageRequestForSlide(p, p.slides[2]);
+  const scene = imageRequestForSlide(p, p.slides[3]);
+  assert.equal(cover.size, '768x1344');
+  assert.equal(metaphor.size, '1024x1024');
+  assert.equal(scene.size, '1344x768');
+  assert.match(scene.prompt, /left half visually quiet/);
+  assert.match(metaphor.prompt, /Original conceptual visual metaphor/);
+  assert.match(cover.prompt, /Do not render text, labels, logos, charts, tables, diagrams/);
+  assert.equal(imageRequestForSlide(p, p.slides[1]), null);
+  assert.throws(() => validatePlan(plan([slide('a', 'cover', { visualKind: 'photo' }), slide('b', 'editorial'), slide('c', 'closing')])), /visualKind needs an image prompt/);
+});
+
+test('image adapter requests the selected size and records actual PNG dimensions', { skip: !magickAvailable }, async () => {
+  const generated = spawnSync('magick', ['-size', '220x180', 'plasma:fractal', 'png:-'], { maxBuffer: 8_000_000 });
+  assert.equal(generated.status, 0);
+  assert.ok(generated.stdout.length > 1000);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-image-test-'));
+  const output = path.join(root, 'generated.png');
+  const originalFetch = globalThis.fetch;
+  let submitted;
+  globalThis.fetch = async (url, init) => {
+    submitted = { url, body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ data: [{ b64_json: generated.stdout.toString('base64') }] }), { status: 200 });
+  };
+  try {
+    const receipt = await new StudioImageClient({ baseUrl: 'http://example.test', model: 'test-image' }).generate('A bridge', output, { size: '768x1344' });
+    assert.equal(submitted.url, 'http://example.test/v1/images/generations');
+    assert.equal(submitted.body.size, '768x1344');
+    assert.equal(receipt.requestedSize, '768x1344');
+    assert.equal(receipt.actualSize, '220x180');
+    assert.equal(receipt.sha256.length, 64);
+    assert.deepEqual(fs.readFileSync(output), generated.stdout);
+  } finally {
+    globalThis.fetch = originalFetch;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('sourced chart data and slide count are enforced', () => {
@@ -172,7 +221,7 @@ const renderToolsAvailable = ['libreoffice', 'pdfinfo', 'pdftoppm', 'magick'].ev
 test('persisted workflow builds, reviews, accepts and versions an editable presentation', { skip: !renderToolsAvailable }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-workflow-'));
   const basePlan = plan([
-    slide('opening', 'cover'),
+    slide('opening', 'cover', { visualPrompt: 'A Nordic harbor at dawn', visualKind: 'illustration' }),
     slide('flow', 'process', { diagram: { nodes: ['Request', 'Validate', 'Deliver'] } }),
     slide('decision', 'closing'),
   ]);
@@ -191,23 +240,39 @@ test('persisted workflow builds, reviews, accepts and versions an editable prese
     return { content: JSON.stringify(response), receipt: { provider: 'test-double', model: 'fixed-test-response' } };
   } };
   const visionModel = { complete: async () => ({ content: JSON.stringify({ issues: [] }), receipt: { provider: 'test-double', model: 'fixed-test-response' } }) };
+  const imageCalls = [];
+  const imageModel = { generate: async (prompt, file, options) => {
+    imageCalls.push({ prompt, size: options.size });
+    const result = spawnSync('magick', ['-size', '220x180', 'plasma:fractal', file]);
+    assert.equal(result.status, 0);
+    return { provider: 'test-double', model: 'test-image', requestedSize: options.size };
+  } };
   const brief = 'Create a three-slide presentation for a fictional decision flow.';
   try {
-    const first = await runStudio({ brief, projectDir: root, model, visionModel, visionQualified: true, maxCorrections: 0 });
+    const first = await runStudio({ brief, projectDir: root, model, visionModel, imageModel, visionQualified: true, maxCorrections: 0 });
     assert.equal(first.status, 'accepted');
     assert.equal(first.final.checks.slideCount, 3);
     assert.equal(first.final.visualReviewed, true);
     assert.ok(fs.existsSync(first.final.pptxFile));
-    const second = await runStudio({ brief, projectDir: root, revision: 'Clarify the decision', model, visionModel, visionQualified: true, maxCorrections: 0 });
+    assert.equal(imageCalls.length, 1);
+    assert.equal(imageCalls[0].size, '768x1344');
+    assert.ok(first.final.checks.pictureCount > 0);
+    const second = await runStudio({ brief, projectDir: root, revision: 'Clarify the decision', model, visionModel, imageModel, visionQualified: true, maxCorrections: 0 });
     assert.equal(second.status, 'accepted');
+    assert.equal(imageCalls.length, 1);
+    const reusedImage = JSON.parse(fs.readFileSync(path.join(root, 'versions/0002/image-receipts.json'), 'utf8'))[0];
+    assert.equal(reusedImage.reusedFromVersion, 1);
+    assert.equal(reusedImage.actualSize, '220x180');
+    assert.equal(reusedImage.sha256.length, 64);
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'project.json'), 'utf8')).versions.length, 2);
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'versions/0002/plan.json'), 'utf8')).slides[2].message, 'A clearer action is approved');
-    await assert.rejects(runStudio({ brief, projectDir: root, revision: 'Clarify the decision again', model: { complete: async () => { throw new Error('injected planning interruption'); } }, visionModel, visionQualified: true, maxCorrections: 0 }), /injected planning interruption/);
-    const recovered = await runStudio({ brief, projectDir: root, resume: true, model, visionModel, visionQualified: true, maxCorrections: 0 });
+    await assert.rejects(runStudio({ brief, projectDir: root, revision: 'Clarify the decision again', model: { complete: async () => { throw new Error('injected planning interruption'); } }, visionModel, imageModel, visionQualified: true, maxCorrections: 0 }), /injected planning interruption/);
+    const recovered = await runStudio({ brief, projectDir: root, resume: true, model, visionModel, imageModel, visionQualified: true, maxCorrections: 0 });
     assert.equal(recovered.status, 'accepted');
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'versions/0004/state.json'), 'utf8')).revision, 'Clarify the decision again');
-    const rebuilt = await runStudio({ brief, projectDir: root, rebuild: true, model, visionModel, visionQualified: true, maxCorrections: 0 });
+    const rebuilt = await runStudio({ brief, projectDir: root, rebuild: true, model, visionModel, imageModel, visionQualified: true, maxCorrections: 0 });
     assert.equal(rebuilt.status, 'accepted');
+    assert.equal(imageCalls.length, 1);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'versions/0005/plan.json'), 'utf8')), JSON.parse(fs.readFileSync(path.join(root, 'versions/0004/plan.json'), 'utf8')));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
