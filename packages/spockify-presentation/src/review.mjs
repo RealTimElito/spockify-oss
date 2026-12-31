@@ -116,7 +116,7 @@ export async function editorialReview(model, brief, plan, onStep = () => {}) {
     if (!slide) return false;
     if (slide.notes?.trim() && /\b(?:lacks|missing|no|absent)\b[^.!?]{0,40}\bspeaker notes\b|\bspeaker notes\b[^.!?]{0,40}\b(?:missing|absent)\b/i.test(issue.problem)) return true;
     return Boolean(slide.sources?.length && /\b(?:citation|source)\b/i.test(issue.problem)
-      && /\b(?:lacks|missing|not visible|not displayed|only in (?:the )?notes)\b/i.test(issue.problem)
+      && /\b(?:lacks|missing|absent|no visible|not visible|not displayed|only in (?:the )?notes)\b/i.test(issue.problem)
       && !/\b(?:wrong|incorrect|truncated|mismatched|unsupported)\b/i.test(issue.problem));
   });
   const dismissedIssues = issues.filter(issue => chartSlideIds.length && !chartSlideIds.includes(issue.slideId)

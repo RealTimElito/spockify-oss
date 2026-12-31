@@ -628,13 +628,14 @@ test('editorial review receives notes and sources and dismisses claims contradic
       return { content: JSON.stringify({ issues: [
         { slideId: 'analysis', severity: 'major', problem: 'Slide lacks speaker notes', change: 'Add notes' },
         { slideId: 'analysis', severity: 'major', problem: 'NASA source citation is not visible', change: 'Add source' },
+        { slideId: 'analysis', severity: 'major', problem: 'No visible citation of the NASA source', change: 'Add source line' },
       ] }), receipt: { model: 'test' } };
     }
     return { content: '{"issues":[]}', receipt: { model: 'test' } };
   } };
   const result = await editorialReview(fake, 'Create a sourced presentation with speaker notes.', p);
   assert.equal(result.issues.length, 0);
-  assert.equal(result.dismissedIssues.length, 2);
+  assert.equal(result.dismissedIssues.length, 3);
 });
 
 test('revision retries unchanged named claims and removes stale alternate notes', async () => {
