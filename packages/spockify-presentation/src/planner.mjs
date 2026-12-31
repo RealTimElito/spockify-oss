@@ -36,7 +36,7 @@ const prohibitedGuarantee = (slide, brief) => {
 };
 const unqualifiedNumber = (slide, brief) => {
   const supplied = (brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '').match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
-  for (const sentence of [slide.title, slide.message, slide.chart?.title ?? '', ...(slide.points ?? []), slide.notes ?? '', ...Object.values(slide.comparison ?? {}).flat()].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
+  for (const sentence of [slide.title, slide.message, slide.chart?.title ?? '', ...(slide.points ?? []), slide.notes ?? '', ...(slide.table ?? []).flat(), ...(slide.diagram?.nodes ?? []), ...Object.values(slide.comparison ?? {}).flat()].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
     const numbers = sentence.match(/\b\d+(?:[.,]\d+)?%?/g) ?? [];
     if (numbers.some(value => !supplied.includes(value.replace(',', '.')) && !supplied.some(input => Number(input) === Number(value.replace(',', '.')))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) return sentence.trim().slice(0, 130);
   }
@@ -98,6 +98,7 @@ export function requestedSlideCount(brief) {
 async function planIncrementally(model, brief, count, onCall, checkpoint, onCheckpoint) {
   const receipts = [];
   const briefLanguage = languageForBrief(brief);
+  const noNumericEvidence = !/\d/.test(brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, ''));
   const briefSha256 = crypto.createHash('sha256').update(brief).digest('hex');
   const cached = checkpoint?.formatVersion === 1 && checkpoint.briefSha256 === briefSha256 ? checkpoint : null;
   const progress = { formatVersion: 1, briefSha256, outline: null, slides: [] };
@@ -168,7 +169,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
       continue;
     }
     const system = `You are the content editor for one slide of a coherent presentation. Return only JSON with points (array of 0–6 concise strings), notes (specific helpful speaker notes as one string), sources (array of exact source labels or URLs actually supplied in the brief, otherwise empty). Points add evidence, implications or actions; they do not restate the title or message. Notes may guide the presenter but audience-facing fields must never mention editability, presentation mechanics, diagram/chart descriptions or speaker notes. Use the outline language consistently in titles, labels, points and notes. A chart's message must state the analytical takeaway, not "chart comparing X and Y". Optional fields only when truly useful: diagram:{nodes:[2–6 short strings]}, table:[[strings]] with 2–8 rows, chart:{type:"bar|line|doughnut",labels:[strings],values:[numbers],unit:string} only with real supplied data and a source, visualPrompt:string for an image that materially helps, visualKind:"photo|illustration|conceptual" when visualPrompt is present. Describe a specific image subject in visualPrompt, not slide text or an editable diagram. Choose a photo for a real-world scene, illustration for a drawn scene, or conceptual for a visual metaphor. Native diagrams, charts and tables take priority when they explain data or structure better. Photo layouts require a concrete visualPrompt, and text remains native PowerPoint text over the image. If the original brief explicitly requests an illustration or photo, provide a concrete visualPrompt on the cover or most suitable editorial slide. For comparison slides include comparison:{leftLabel:string,leftPoints:string[],rightLabel:string,rightPoints:string[]}; compare two real alternatives, not unrelated features. For architecture/process/timeline/roadmap slides include diagram. For table/risk slides include table; a risk or evidence-limit table should name the risk/limit and response rather than repeat a previous numeric data table. For cover/closing slides focus on message. Do not invent a source, number, guarantee or quotation. Do not invent timeline lengths or success metrics; if useful, call them proposed targets. No markdown.`;
-    const user = `Original brief: ${brief}\nNarrative: ${outline.narrative}\nSlide ${index + 1} of ${outline.slides.length}: ${JSON.stringify(slide)}\nPrevious slide titles: ${slides.map(item => item.title).join('; ')}`;
+    const user = `Original brief: ${brief}\nNarrative: ${outline.narrative}\nSlide ${index + 1} of ${outline.slides.length}: ${JSON.stringify(slide)}\nPrevious slide titles: ${slides.map(item => item.title).join('; ')}${noNumericEvidence ? '\nThe brief supplies no numeric measurements. Use qualitative conditions and avoid all percentages, numeric thresholds and time estimates.' : ''}`;
     let detail;
     for (let attempt = 0; attempt < 3; attempt++) {
       const requiredForLayout = ['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout)
@@ -177,7 +178,9 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
           : slide.layout === 'chart' ? 'Include sourced chart data with the exact values supplied in the brief.'
             : slide.layout === 'comparison' ? 'Include comparison with two real alternatives and their points.' : '';
       const guidance = detail?.error?.includes('unsupported number')
-        ? `The previous response invented a numeric quantity. Remove all unsourced quantities, including from speaker notes. Use qualitative wording throughout. ${requiredForLayout} Do not copy the previous response.`
+        ? noNumericEvidence
+          ? `The brief supplies no numeric measurements. No digits, percentages, numeric thresholds or time estimates anywhere in this JSON, including points, table cells, diagram nodes and speaker notes. State qualitative stop conditions from the brief instead. ${requiredForLayout} Do not copy the previous response.`
+          : `The previous response invented a numeric quantity. Remove all unsourced quantities, including from speaker notes. Use qualitative wording throughout. ${requiredForLayout} Do not copy the previous response.`
         : detail?.error?.includes('unsupported guarantee')
           ? `The previous response made a prohibited guarantee. Remove absolute claims such as zero data loss; describe the proposed mitigation and its limits. ${requiredForLayout}`
         : /invalid points/i.test(detail?.error ?? '')

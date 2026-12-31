@@ -150,7 +150,7 @@ test('outline language and required diagram survive model correction retries', a
     const item = good.slides.find(slide => slide.id === id);
     if (id === 'sequence') {
       roadmapCalls++;
-      if (roadmapCalls === 2) assert.match(user, /Include diagram:/);
+      if (roadmapCalls === 2) { assert.match(user, /Include diagram:/); assert.match(user, /No digits, percentages, numeric thresholds/); }
     }
     return { content: JSON.stringify(id === 'sequence' && roadmapCalls === 1
       ? { points: ['Finish in 2 weeks'], notes: item.notes, sources: [], diagram: item.diagram }
@@ -161,6 +161,23 @@ test('outline language and required diagram survive model correction retries', a
   assert.equal(outlineCalls, 2);
   assert.equal(roadmapCalls, 2);
   assert.deepEqual(result.plan.slides[1].diagram.nodes, ['Prepare', 'Pilot', 'Review']);
+});
+
+test('unsupported percentages inside a native risk table trigger qualitative retry', async () => {
+  const p = plan([slide('opening', 'cover'), slide('risks', 'risk', { table: [['Risk', 'Response'], ['Workload', 'Pause for human review']] }), slide('decision', 'closing')]);
+  let riskCalls = 0;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(slide => slide.id === JSON.parse(match[1]).id) : null;
+    if (item?.id === 'risks') riskCalls++;
+    if (riskCalls === 2 && item?.id === 'risks') assert.match(user, /No digits, percentages, numeric thresholds/);
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: [], table: item.id === 'risks' && riskCalls === 1
+      ? [['Risk', 'Response'], ['Workload', 'Pause above 30%']] : item.table } : p), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation with a native risk table and qualitative stop conditions.');
+  assert.equal(riskCalls, 2);
+  assert.deepEqual(result.plan.slides[1].table[1], ['Workload', 'Pause for human review']);
 });
 
 test('outline cannot omit an explicitly requested native chart', async () => {
