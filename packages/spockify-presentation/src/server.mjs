@@ -11,6 +11,22 @@ const json = (response, status, value) => {
 };
 const idPattern = /^[0-9a-f]{8}-[0-9a-f-]{27,36}$/i;
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const decodeSources = payload => {
+  if (payload.sources === undefined) return [];
+  if (!Array.isArray(payload.sources) || payload.sources.length > 5) throw new Error('Studio accepts at most five attached source files');
+  let total = 0;
+  return payload.sources.map(source => {
+    if (!source || typeof source.name !== 'string' || source.name.length > 200 ||
+      !/\.(?:txt|md|csv|pdf)$/i.test(source.name) || typeof source.dataBase64 !== 'string' ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(source.dataBase64))
+      throw new Error('Studio attachment must be a named TXT, MD, CSV or PDF with valid base64 data');
+    const bytes = Buffer.from(source.dataBase64, 'base64');
+    total += bytes.length;
+    if (!bytes.length || bytes.length > 5_000_000 || total > 6_000_000)
+      throw new Error('Studio attached source size exceeds the 5 MB per file or 6 MB request limit');
+    return { name: source.name, bytes };
+  });
+};
 
 export function createStudioServer({ dataDir, token, model, visionModel, imageModel, visionQualified = false } = {}) {
   if (!dataDir || !token || !model || !visionModel) throw new Error('Studio service needs dataDir, token, model and visionModel');
@@ -37,7 +53,7 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
     let raw = '';
     request.on('data', chunk => {
       raw += chunk;
-      if (raw.length > 65536) { reject(new Error('Studio request exceeds 64 KiB')); request.destroy(); }
+      if (raw.length > 8_100_000) { reject(new Error('Studio request exceeds 8.1 MB')); request.destroy(); }
     });
     request.on('end', () => { try { resolve(JSON.parse(raw)); } catch { reject(new Error('Studio request needs JSON')); } });
     request.on('error', reject);
@@ -51,7 +67,10 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       if (activeId) return json(response, 429, { error: 'Studio worker busy; retry later' });
       let payload;
       try { payload = await receive(request); } catch (error) { return json(response, 400, { error: error.message }); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json(response, 400, { error: 'Studio request needs a JSON object' });
       if (typeof payload.brief !== 'string' || payload.brief.trim().length < 20 || payload.brief.length > 20000) return json(response, 400, { error: 'Brief must contain 20–20000 characters' });
+      let sourceFiles;
+      try { sourceFiles = decodeSources(payload); } catch (error) { return json(response, 400, { error: error.message }); }
       const id = crypto.randomUUID();
       const dir = projectPath(id);
       fs.mkdirSync(dir, { recursive: false, mode: 0o700 });
@@ -59,7 +78,7 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       activeId = id;
       activeTargetVersion = 1;
       json(response, 202, { id, status: 'queued', version: 1 });
-      runStudio({ brief: payload.brief, projectDir: dir, model, visionModel, imageModel, visionQualified })
+      runStudio({ brief: payload.brief, projectDir: dir, sourceFiles, model, visionModel, imageModel, visionQualified })
         .catch(error => { startupErrors.set(id, { version: 1, reason: error.message }); })
         .finally(() => { activeId = null; activeTargetVersion = null; });
       return;
@@ -71,7 +90,10 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       if (activeId) return json(response, 429, { error: 'Studio worker busy; retry later' });
       let payload;
       try { payload = await receive(request); } catch (error) { return json(response, 400, { error: error.message }); }
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return json(response, 400, { error: 'Studio request needs a JSON object' });
       if (typeof payload.request !== 'string' || payload.request.trim().length < 3 || payload.request.length > 20000) return json(response, 400, { error: 'Revision request must contain 3–20000 characters' });
+      let sourceFiles;
+      try { sourceFiles = decodeSources(payload); } catch (error) { return json(response, 400, { error: error.message }); }
       const projectFile = path.join(dir, 'project.json');
       if (!fs.existsSync(projectFile)) return json(response, 409, { error: 'Studio project has not started' });
       const project = readJson(projectFile);
@@ -79,7 +101,7 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       activeTargetVersion = project.versions.length + 1;
       startupErrors.delete(revisionMatch[1]);
       json(response, 202, { id: revisionMatch[1], status: 'queued', version: activeTargetVersion });
-      runStudio({ brief: project.brief, projectDir: dir, revision: payload.request, model, visionModel, imageModel, visionQualified })
+      runStudio({ brief: project.brief, projectDir: dir, revision: payload.request, sourceFiles, model, visionModel, imageModel, visionQualified })
         .catch(error => { startupErrors.set(revisionMatch[1], { version: activeTargetVersion, reason: error.message }); })
         .finally(() => { activeId = null; activeTargetVersion = null; });
       return;

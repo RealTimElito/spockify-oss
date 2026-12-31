@@ -4,19 +4,48 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { validatePlan, planPresentation, requestedSlideCount, languageForBrief } from '../src/planner.mjs';
+import { validatePlan, planPresentation, requestedSlideCount, languageForBrief, sourceIsGrounded, canonicalSource, revisionMatches } from '../src/planner.mjs';
 import { compilePlan } from '../src/layout.mjs';
 import { briefRequestsImage, imageRequestForSlide } from '../src/image-direction.mjs';
-import { StudioImageClient } from '../src/model.mjs';
-import { audienceCopyIssues, deterministicReview } from '../src/review.mjs';
+import { StudioImageClient, parseModelJson } from '../src/model.mjs';
+import { audienceCopyIssues, deterministicReview, editorialReview } from '../src/review.mjs';
 import { runStudio } from '../src/workflow.mjs';
 import { createStudioServer } from '../src/server.mjs';
+import { ingestSources, sourceBrief } from '../src/sources.mjs';
 
 const slide = (id, layout, extra = {}) => ({ id, title: `${id} headline`, message: `${id} explains a decision`, layout,
   points: ['First implication', 'Second implication'], notes: `Explain ${id} with context.`, sources: [], ...extra });
 const plan = slides => ({ title: 'Distinct brief', audience: 'Executives', purpose: 'Decide a path',
   language: 'en', visualStyle: 'Scandinavian minimalism', narrative: 'Situation to decision', slides });
 const magickAvailable = !spawnSync('magick', ['--version'], { stdio: 'ignore' }).error;
+
+test('supplied source is retained, grounded and verified before revision', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-sources-'));
+  try {
+    const sourceFile = path.join(root, 'research.md');
+    fs.writeFileSync(sourceFile, 'Harbor trial found a review bottleneck.');
+    const sources = ingestSources(root, [sourceFile]);
+    assert.equal(sources.length, 1);
+    assert.match(sourceBrief(root, 'Explain the harbor trial.', sources), /Harbor trial found a review bottleneck/);
+    assert.equal(ingestSources(root, [sourceFile], sources).length, 1);
+    fs.writeFileSync(path.join(root, sources[0].file), 'Changed after import');
+    assert.throws(() => sourceBrief(root, 'Explain the harbor trial.', sources), /source changed/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('literal model math escapes remain data for outline validation', () => {
+  assert.equal(parseModelJson(String.raw`{"message":"\(T^2 \propto a^3\)"}`).message, String.raw`\(T^2 \propto a^3\)`);
+});
+
+test('a citation label can wrap only a supplied source URL', () => {
+  const brief = 'Supplied NASA NSSDC [Planetary Fact Sheet, metric](https://nssdc.gsfc.nasa.gov/planetary/factsheet/), checked on 31 December 2026.';
+  assert.equal(sourceIsGrounded('NASA Planetary Fact Sheet (https://nssdc.gsfc.nasa.gov/planetary/factsheet/)', brief), true);
+  assert.equal(canonicalSource('NASA Planetary Fact Sheet (https://nssdc.gsfc.nasa.gov/planetary/factsheet/)', brief), 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/');
+  assert.equal(canonicalSource('NASA, https://nssdc.gsfc.nasa.gov/planetary/factsheet/, checked 31 December 2026', brief), 'https://nssdc.gsfc.nasa.gov/planetary/factsheet/');
+  assert.equal(canonicalSource('NASA NSSDC Planetary Fact Sheet, metric (accessed 31 Dec 2026)', brief), 'NASA NSSDC Planetary Fact Sheet, metric');
+  assert.equal(sourceIsGrounded('NASA Planetary Fact Sheet (https://example.invalid/invented)', brief), false);
+  assert.equal(canonicalSource('A', 'Source: A\nThe experiment supports the claim.'), 'Source A');
+});
 
 test('model plan compiles content-selected layouts into editable native objects', () => {
   const p = validatePlan(plan([
@@ -505,6 +534,7 @@ test('model chart values must come from the supplied brief', async () => {
     return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: item.sources, chart: item.chart } : p), receipt: { model: 'test' } };
   } };
   await assert.rejects(planPresentation(fake, 'Create a presentation with values 10 and 20. Source: example.test'), /chart contains numbers not supplied/);
+  await assert.rejects(planPresentation(fake, 'Create a presentation with value 10. Source: example.test; details at https://example.test/99'), /chart contains numbers not supplied/);
 });
 
 test('supplied decimal facts remain whole during numerical grounding', async () => {
@@ -534,6 +564,93 @@ test('unsupported numerical claims in the outline trigger a corrected outline', 
   const result = await planPresentation(fake, 'Create a presentation about a fictional support program.');
   assert.equal(outlines, 2);
   assert.equal(result.plan.slides[0].message, good.slides[0].message);
+});
+
+test('natural chart request repairs a comparison-only outline before slide details', async () => {
+  const good = plan([slide('opening', 'cover'), slide('data', 'chart', { chart: { type: 'bar', labels: ['Mercury', 'Venus'], values: [88, 224], unit: 'days' }, sources: ['NASA'] }), slide('decision', 'closing')]);
+  const bad = structuredClone(good);
+  bad.slides[1].layout = 'comparison';
+  let outlines = 0;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? good.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    if (!item) outlines++;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: item.sources, chart: item.chart } : outlines === 1 ? bad : good), receipt: { model: 'test' } };
+  } };
+  const request = 'Create three slides for science educators. Show one native editable comparison chart using NASA values.';
+  const result = await planPresentation(fake, `${request} Mercury 88 days; Venus 224 days.`, { requestBrief: request });
+  assert.equal(outlines, 1);
+  assert.equal(result.plan.slides[1].layout, 'chart');
+});
+
+test('unsupported secondary ratio is recorded and pruned after model retries', async () => {
+  const good = plan([slide('opening', 'cover'), slide('data', 'editorial'), slide('decision', 'closing')]);
+  const badPoint = 'Venus takes roughly 2.5 times as long as Mercury.';
+  let decisionAttempts = 0;
+  const records = [];
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? good.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    if (item?.id === 'decision') decisionAttempts++;
+    return { content: JSON.stringify(item ? { points: item.id === 'decision' ? [badPoint, 'Use the supplied values in teaching.'] : item.points,
+      notes: item.notes, sources: item.sources } : good), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create three slides using Mercury 88 days and Venus 224.7 days.', { onCall: record => records.push(record) });
+  assert.equal(decisionAttempts, 3);
+  assert.ok(!result.plan.slides[2].points.includes(badPoint));
+  assert.ok(records.some(record => record.stage === 'numeric-prune' && record.removedPoints.includes(badPoint)));
+});
+
+test('editorial review records false missing-chart finding when chart exists elsewhere', async () => {
+  const p = plan([slide('opening', 'cover'), slide('data', 'chart', { chart: { type: 'bar', labels: ['A', 'B'], values: [10, 20], unit: 'units' }, sources: ['Source A'] }), slide('decision', 'closing')]);
+  const model = { complete: async messages => ({ content: JSON.stringify({ issues: messages[1].content.includes('Slide to proofread:') && JSON.parse(messages[1].content.split('Slide to proofread:\n')[1]).id === 'decision'
+    ? [{ slideId: 'decision', severity: 'major', problem: 'The slide does not include the required native chart.', change: 'Add a chart.' }] : [] }), receipt: { model: 'test' } }) };
+  const review = await editorialReview(model, 'Show one native chart using Source A.', p);
+  assert.equal(review.issues.length, 0);
+  assert.equal(review.dismissedIssues.length, 1);
+  assert.match(review.dismissedIssues[0].reason, /slide data/);
+});
+
+test('revision targeting includes slides that contain uncommon requested terms', () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary', { points: ['Sunrise timing needs rotation data.'] }),
+    slide('decision', 'closing', { points: ['Climate is beyond this source.'] })]);
+  assert.deepEqual(revisionMatches(p, 'Correct the sunrise and climate claims in every affected slide.'), ['analysis', 'decision']);
+});
+
+test('revision retries unchanged named claims and removes stale alternate notes', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary', {
+    points: ['Orbital period determines sunrise timing.'],
+    notes: 'Kepler says the period scales with the cube.',
+    speakerNotes: 'Orbital period causes seasons.',
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /targeted claim unchanged/);
+    return { content: JSON.stringify(calls === 1 ? p.slides[1] : {
+      ...p.slides[1], points: ['Orbital period is the length of a year.'],
+      notes: 'Kepler relates period squared to semimajor axis cubed.',
+    }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a science presentation.', {
+    previousPlan: p, revision: 'Correct every existing claim containing sunrise, seasons, or Kepler. Remove unsupported implications.', affectedIds: ['analysis'],
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.plan.slides[1].speakerNotes, undefined);
+  assert.match(result.plan.slides[1].notes, /period squared/);
+});
+
+test('revision may retain an already correct named relation while fixing other claims', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary', {
+    points: ['Sunrise timing follows orbital period.'], notes: 'The valid Kepler relation stays in the presenter explanation.',
+  }), slide('decision', 'closing')]);
+  const fake = { complete: async () => ({ content: JSON.stringify({ ...p.slides[1],
+    points: ['Orbital period is the length of a planet year.'] }), receipt: { model: 'test' } }) };
+  const result = await planPresentation(fake, 'Create a science presentation.', { previousPlan: p,
+    revision: 'Correct every existing claim containing sunrise or Kepler. The valid Kepler relation can stay.', affectedIds: ['analysis'] });
+  assert.equal(result.plan.slides[1].notes, p.slides[1].notes);
 });
 
 const renderToolsAvailable = ['libreoffice', 'pdfinfo', 'pdftoppm', 'magick'].every(command => !spawnSync(command, ['--version'], { stdio: 'ignore' }).error);
@@ -569,11 +686,19 @@ test('persisted workflow builds, reviews, accepts and versions an editable prese
   } };
   const brief = 'Create a three-slide presentation for a fictional decision flow.';
   try {
-    const first = await runStudio({ brief, projectDir: root, model, visionModel, imageModel, visionQualified: true, maxCorrections: 0 });
+    const sourceFile = path.join(root, 'supplied-notes.txt');
+    fs.writeFileSync(sourceFile, 'The fictional flow includes a human decision step.');
+    const first = await runStudio({ brief, projectDir: root, sourceFiles: [sourceFile], model, visionModel, imageModel, visionQualified: true, maxCorrections: 0 });
     assert.equal(first.status, 'accepted');
     assert.equal(first.final.checks.slideCount, 3);
     assert.equal(first.final.visualReviewed, true);
     assert.ok(fs.existsSync(first.final.pptxFile));
+    assert.equal(fs.statSync(root).mode & 0o077, 0);
+    assert.equal(fs.statSync(path.join(root, 'project.json')).mode & 0o077, 0);
+    const savedProject = JSON.parse(fs.readFileSync(path.join(root, 'project.json'), 'utf8'));
+    assert.equal(savedProject.brief, brief);
+    assert.equal(savedProject.sources.length, 1);
+    assert.ok(fs.existsSync(path.join(root, savedProject.sources[0].file)));
     assert.equal(imageCalls.length, 1);
     assert.equal(imageCalls[0].size, '768x1344');
     assert.ok(first.final.checks.pictureCount > 0);
@@ -616,7 +741,10 @@ test('Studio job service enforces ownership and delivers the generated PPTX', { 
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${server.address().port}`;
     const headers = { 'x-studio-token': 'test-service-token', 'x-studio-user-id': 'owner', 'content-type': 'application/json' };
-    const created = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.' }) });
+    const invalid = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.', sources: [{ name: 'brief.md', dataBase64: 'invalid!' }] }) });
+    assert.equal(invalid.status, 400);
+    const sourceBytes = Buffer.from('The attached source describes a bounded fictional decision.\n');
+    const created = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.', sources: [{ name: 'brief.md', dataBase64: sourceBytes.toString('base64') }] }) });
     assert.equal(created.status, 202);
     const { id } = await created.json();
     assert.equal((await fetch(`${base}/jobs/${id}`, { headers: { ...headers, 'x-studio-user-id': 'other' } })).status, 404);
@@ -628,6 +756,9 @@ test('Studio job service enforces ownership and delivers the generated PPTX', { 
       await new Promise(resolve => setTimeout(resolve, 100));
     }
     assert.equal(status.status, 'accepted');
+    const savedSource = JSON.parse(fs.readFileSync(path.join(root, id, 'project.json'), 'utf8')).sources[0];
+    assert.equal(savedSource.name, 'brief.md');
+    assert.ok(fs.readFileSync(path.join(root, id, savedSource.file)).equals(sourceBytes));
     const pptx = await fetch(`${base}${status.files.pptx}`, { headers });
     assert.equal(pptx.status, 200);
     assert.ok((await pptx.arrayBuffer()).byteLength > 10000);

@@ -104,13 +104,20 @@ export async function editorialReview(model, brief, plan, onStep = () => {}) {
   issues.push(...parseIssues(overview.content, ids, 'editorial narrative'));
   onStep('narrative');
   for (const slide of plan.slides) {
-    const response = await model.complete([{ role: 'system', content: `You are an independent presentation proofreader. Check grammar, spelling, Swedish/English terminology, unsupported factual and numerical claims, internal consistency, audience appropriateness, citation visibility and whether speaker notes support the slide. For Swedish, explicitly proofread grammatical agreement and spelling in every visible table cell and diagram node, and cite the exact faulty phrase with its correction. Find copy that describes the slide, diagram, chart, editability or speaker notes instead of stating a useful takeaway. Check whether chart messages explain the data's implication. Flag repeated messages or points, untranslated labels in Swedish and unsupported guarantees. A chart without a verifiable source is major. For a comparison slide, the comparison object contains the rendered left and right columns; points may not be rendered. ${schema}` },
-      { role: 'user', content: `Original request:\n${brief}\n\nSlide to proofread:\n${JSON.stringify(slide)}` }], { maxTokens: 2200, temperature: 0 });
+    const response = await model.complete([{ role: 'system', content: `You are an independent presentation proofreader. Check grammar, spelling, Swedish/English terminology, unsupported factual and numerical claims, internal consistency, audience appropriateness, citation visibility and whether speaker notes support the slide. Judge deck-wide requirements against the deck layout list, not against every individual slide; do not demand a chart on a closing slide when another slide already contains it. For Swedish, explicitly proofread grammatical agreement and spelling in every visible table cell and diagram node, and cite the exact faulty phrase with its correction. Find copy that describes the slide, diagram, chart, editability or speaker notes instead of stating a useful takeaway. Check whether chart messages explain the data's implication. Flag repeated messages or points, untranslated labels in Swedish and unsupported guarantees. A chart without a verifiable source is major. For a comparison slide, the comparison object contains the rendered left and right columns; points may not be rendered. ${schema}` },
+      { role: 'user', content: `Original request:\n${brief}\n\nDeck layouts and native chart placement: ${JSON.stringify(plan.slides.map(item => ({ id: item.id, layout: item.layout, chart: Boolean(item.chart) })))}\n\nSlide to proofread:\n${JSON.stringify(slide)}` }], { maxTokens: 2200, temperature: 0 });
     receipts.push({ scope: slide.id, ...response.receipt });
     issues.push(...parseIssues(response.content, [slide.id], 'editorial slide'));
     onStep(slide.id);
   }
-  return { issues, receipt: { provider: receipts[0]?.provider, model: receipts[0]?.model, endpoint: receipts[0]?.endpoint, calls: receipts } };
+  const chartSlideIds = plan.slides.filter(slide => slide.layout === 'chart' && slide.chart).map(slide => slide.id);
+  const dismissedIssues = issues.filter(issue => chartSlideIds.length && !chartSlideIds.includes(issue.slideId)
+    && /\b(?:missing|does not include|lacks|absent|required)\b/i.test(issue.problem)
+    && /\bchart\b/i.test(issue.problem)
+    && !new RegExp(`\\bslide\\s*${plan.slides.findIndex(slide => slide.id === issue.slideId) + 1}\\b[^.!?\\n]{0,80}\\bchart\\b`, 'i').test(brief));
+  return { issues: issues.filter(issue => !dismissedIssues.includes(issue)), dismissedIssues: dismissedIssues.map(issue => ({ ...issue,
+    reason: `Deck-wide chart requirement is fulfilled on slide ${chartSlideIds.join(', ')}` })),
+    receipt: { provider: receipts[0]?.provider, model: receipts[0]?.model, endpoint: receipts[0]?.endpoint, calls: receipts } };
 }
 
 export async function visualReview(model, plan, pngFiles, spec, onStep = () => {}) {
@@ -147,7 +154,7 @@ export function deterministicReview(plan, spec, checks, brief = '') {
     }
     if (slide.sources?.join(' · ').length > 242) issues.push({ slideId: slide.id, severity: 'major', problem: 'Visible source line is truncated', change: 'Shorten citation labels or split them across the slide' });
     if (brief) {
-      const sourceBrief = brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '');
+      const sourceBrief = brief.replace(/https?:\/\/[^\s)]+/g, '').replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '');
       const originalNumbers = (sourceBrief.match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
       const planSlide = plan.slides[index];
       for (const sentence of [planSlide.title, planSlide.message, ...planSlide.points, planSlide.notes].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {

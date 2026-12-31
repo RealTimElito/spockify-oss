@@ -9,8 +9,10 @@ IMPORTANT: DO NOT IMPORT THIS MODULE DIRECTLY IN OTHER PARTS OF THE CODEBASE.
 from open_webui.tools.knowledge_fs import kb_exec  # noqa: F401 — re-exported
 
 import asyncio
+import base64
 import json
 import logging
+import os
 import time
 from typing import Optional
 
@@ -311,13 +313,44 @@ async def _studio_wait(job_id: str, user_id: str, target_version: int, event_emi
                 'limitations': state.get('limitations', []),
             }, ensure_ascii=False)
         await asyncio.sleep(2)
-    return json.dumps({'job_id': job_id, 'status': 'running', 'message': 'Studio continues in the background. Check the job with the Studio API.'})
+    return json.dumps({'job_id': job_id, 'status': 'running', 'message': 'Studio continues in the background. Ask for the presentation status using this project ID.'})
+
+
+async def _studio_attached_sources(metadata: dict | None, user_id: str) -> list[dict]:
+    """Copy only the current user's attached document bytes into the Studio request."""
+    from open_webui.models.files import Files
+    from open_webui.storage.provider import Storage
+
+    attached = [item for item in ((metadata or {}).get('files') or [])
+                if isinstance(item, dict) and item.get('type', 'file') == 'file' and item.get('id')]
+    if len(attached) > 5:
+        raise ValueError('Studio accepts at most five attached source documents')
+    sources = []
+    total = 0
+    for item in attached:
+        file = await Files.get_file_by_id_and_user_id(str(item['id']), user_id)
+        if not file:
+            raise ValueError('An attached Studio source is unavailable to this user')
+        name = os.path.basename(file.filename or '')
+        if not name.lower().endswith(('.txt', '.md', '.csv', '.pdf')):
+            continue
+        if not file.path:
+            raise ValueError(f'Original bytes are unavailable for attached source {name}')
+        file_path = await asyncio.to_thread(Storage.get_file, file.path)
+        size = os.path.getsize(file_path)
+        total += size
+        if size < 1 or size > 5_000_000 or total > 6_000_000:
+            raise ValueError('Studio source exceeds the 5 MB per file or 6 MB request limit')
+        with open(file_path, 'rb') as stream:
+            sources.append({'name': name, 'dataBase64': base64.b64encode(stream.read()).decode('ascii')})
+    return sources
 
 
 async def create_presentation(
     brief: str,
     __user__: dict = None,
     __event_emitter__: callable = None,
+    __metadata__: dict = None,
 ) -> str:
     """Create an editable professional PowerPoint from an ordinary presentation brief.
 
@@ -328,7 +361,8 @@ async def create_presentation(
     if not user_id:
         return json.dumps({'error': 'Authenticated user context is required'})
     try:
-        created = await _studio_forward('POST', '/jobs', user_id, {'brief': brief})
+        sources = await _studio_attached_sources(__metadata__, user_id)
+        created = await _studio_forward('POST', '/jobs', user_id, {'brief': brief, 'sources': sources})
         return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
     except Exception as error:
         log.warning('Studio create failed: %s', error)
@@ -340,6 +374,7 @@ async def revise_presentation(
     request: str,
     __user__: dict = None,
     __event_emitter__: callable = None,
+    __metadata__: dict = None,
 ) -> str:
     """Revise a Studio PowerPoint project created in this conversation.
 
@@ -351,10 +386,39 @@ async def revise_presentation(
     if not user_id:
         return json.dumps({'error': 'Authenticated user context is required'})
     try:
-        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': request})
+        sources = await _studio_attached_sources(__metadata__, user_id)
+        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': request, 'sources': sources})
         return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
     except Exception as error:
         log.warning('Studio revision failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def get_presentation(
+    job_id: str,
+    __user__: dict = None,
+) -> str:
+    """Retrieve the status and download links for a previously created Studio presentation.
+
+    :param job_id: Studio project ID returned by create_presentation or revise_presentation
+    :return: JSON containing current status, version, PPTX/PDF links when ready, and limitations
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        state = await _studio_forward('GET', f'/jobs/{job_id}', user_id)
+        result = {
+            'job_id': job_id, 'status': state.get('status'), 'stage': state.get('stage'),
+            'version': state.get('version'), 'accepted': state.get('accepted', False),
+            'limitations': state.get('limitations', []),
+        }
+        if state.get('files') and state.get('status') in ('accepted', 'partial'):
+            result['pptx_url'] = f'/api/v1/studio/jobs/{job_id}/files/pptx'
+            result['pdf_url'] = f'/api/v1/studio/jobs/{job_id}/files/pdf'
+        return json.dumps(result, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio status lookup failed: %s', error)
         return json.dumps({'error': str(error)[:300]})
 
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { exitAfterOutput } from './exit';
 import path from 'node:path';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { deviceLogin } from './auth';
@@ -58,7 +60,9 @@ Usage:
   spockify harness list     List ~/.spockify/harnesses (default: spockify)
   spockify harness test [id] Run three fixtures; card includes harness id
   spockify harness use <id> Set active harness (missing → fall back to spockify)
-  spockify studio create "brief" --output <project-dir>  Generate editable PPTX + preview
+  spockify studio create "brief"  Generate editable PPTX + PDF in a saved project
+  spockify studio create "brief" --output <project-dir>  Choose the project directory
+  spockify studio create "brief" --source-file FILE  Include TXT, MD, CSV or text PDF
   spockify studio revise <project-dir> "request"  Revise a saved Studio project
   spockify studio retry <project-dir>  Retry a failed Studio generation as a new version
   spockify studio rebuild <project-dir>  Rebuild saved plan with current Studio renderer
@@ -221,10 +225,15 @@ async function main(): Promise<void> {
 
   if (cmd === 'studio') {
     const sub = positionals[1];
-    const projectDir = sub === 'create' ? flags.output : positionals[2];
     const request = sub === 'create' ? positionals.slice(2).join(' ') : positionals.slice(3).join(' ');
+    const projectDir = sub === 'create'
+      ? typeof flags.output === 'string' ? flags.output : path.join(
+        process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'),
+        'spockify', 'studio', `${Date.now()}-${request.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}-${randomUUID().slice(0, 8)}`,
+      )
+      : positionals[2];
     if (!['create', 'revise', 'retry', 'rebuild'].includes(sub || '') || typeof projectDir !== 'string' || (sub === 'create' || sub === 'revise') && !request) {
-      throw new Error('Usage: spockify studio create "brief" --output <project-dir> | spockify studio revise <project-dir> "request" | spockify studio retry <project-dir> | spockify studio rebuild <project-dir>');
+      throw new Error('Usage: spockify studio create "brief" [--output <project-dir>] | spockify studio revise <project-dir> "request" | spockify studio retry <project-dir> | spockify studio rebuild <project-dir>');
     }
     const transport = typeof flags.transport === 'string' ? flags.transport : 'openai';
     if (!['openai', 'ollama'].includes(transport)) throw new Error('--transport must be openai or ollama');
@@ -238,6 +247,16 @@ async function main(): Promise<void> {
     if (typeof flags['vision-model'] === 'string') args.push('--vision-model', flags['vision-model']);
     if (typeof flags['image-model'] === 'string') args.push('--image-model', flags['image-model']);
     if (typeof flags['image-base-url'] === 'string') args.push('--image-base-url', flags['image-base-url']);
+    const rawStudioArgs = process.argv.slice(2);
+    const hasMissingSource = rawStudioArgs.some((arg, index) => {
+      if (arg !== '--source-file') return false;
+      const next = rawStudioArgs[index + 1];
+      return !next || next.startsWith('--');
+    });
+    if (hasMissingSource) throw new Error('--source-file requires a file path');
+    const sourceFiles = rawStudioArgs.flatMap((arg, index, argv) => arg === '--source-file' ? [argv[index + 1]!] : []);
+    for (const file of sourceFiles) args.push('--source-file', file);
+    process.stderr.write(`[Studio] project ${projectDir}\n`);
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, [script, ...args], { stdio: 'inherit', env: { ...process.env, ...(apiKey ? { SPOCKIFY_API_KEY: apiKey } : {}) } });
       child.once('error', reject);

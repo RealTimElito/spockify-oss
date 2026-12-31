@@ -170,6 +170,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
   let modal: Modal = null;
   let running = false;
   let studioProjectDir = '';
+  let studioSourceFile = '';
   let shouldExit = false;
   let frame: Frame | null = null;
   let dirty = true;
@@ -645,7 +646,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
         kind: 'system',
         text: evalProfile
           ? 'Commands: /help · /tools · /think · /scope · /score · /findings · /done · /report · /expand · /approve · /kill · /clear · /exit · click model or think in the sidebar'
-          : 'Commands: /studio <brief> · /studio revise <request> · /studio rebuild · /studio open PATH · /studio status · /help · /tools · /think · /settings · /clear · /revoke · /exit',
+          : 'Commands: /studio <brief> · /studio source PATH · /studio revise <request> · /studio rebuild · /studio open PATH · /studio status · /help · /tools · /think · /settings · /clear · /revoke · /exit',
       });
       return;
     }
@@ -677,11 +678,17 @@ export async function runTui(opts: TuiOptions): Promise<void> {
       input = '';
       const request = text.slice('/studio'.length).trim();
       if (!request || request === 'help') {
-        pushLog({ kind: 'system', text: 'Studio: /studio <natural-language brief> creates an editable PPTX and PDF. /studio revise <request> revises the last project. /studio rebuild renders the saved plan with the current layout engine. /studio open <project-dir> selects an existing project. /studio status shows its path.' });
+        pushLog({ kind: 'system', text: 'Studio: /studio <natural-language brief> creates an editable PPTX and PDF. /studio source <file> adds a TXT, MD, CSV or text PDF to the next create or revision. /studio revise <request> revises the last project. /studio rebuild renders the saved plan with the current layout engine. /studio open <project-dir> selects an existing project. /studio status shows its path.' });
         return;
       }
       if (request === 'status') {
-        pushLog({ kind: 'system', text: studioProjectDir || 'No Studio project selected in this TUI session.' });
+        pushLog({ kind: 'system', text: `${studioProjectDir || 'No Studio project selected in this TUI session.'}${studioSourceFile ? ` · queued source: ${studioSourceFile}` : ''}` });
+        return;
+      }
+      if (request.startsWith('source ')) {
+        const candidate = path.resolve(request.slice(7).trim());
+        if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) pushLog({ kind: 'error', text: `No source file at ${candidate}` });
+        else { studioSourceFile = candidate; pushLog({ kind: 'system', text: `Studio source queued for next create or revision: ${candidate}` }); }
         return;
       }
       if (request.startsWith('open ')) {
@@ -707,6 +714,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
       const base = directOllama ? sessionBaseUrl : liteLlmBaseForApi(sessionBaseUrl);
       const args = isRebuild ? ['rebuild', projectDir] : isRevision ? ['revise', projectDir, brief] : ['create', brief, projectDir];
       args.push('--base-url', base, '--model', apiModel, '--transport', directOllama ? 'ollama' : 'openai');
+      if (studioSourceFile && !isRebuild) args.push('--source-file', studioSourceFile);
       running = true;
       markDirty();
       pushLog({ kind: 'system', text: `Studio project: ${projectDir}` });
@@ -721,6 +729,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
         });
         const result = JSON.parse(output);
         studioProjectDir = projectDir;
+        if (!isRebuild) studioSourceFile = '';
         pushLog({ kind: 'system', text: `Studio ${result.status}. Editable PPTX: ${result.pptxFile}. PDF: ${result.pdfFile}. Project: ${result.projectFile}` });
       } catch (error) {
         pushLog({ kind: 'error', text: `Studio failed: ${error instanceof Error ? error.message : String(error)}. Check the project's state.json for the exact failed stage.` });

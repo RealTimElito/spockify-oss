@@ -14,6 +14,7 @@ async function main() {
     if (!specArg || (command === 'create' || command === 'revise') && !outputArg) throw new Error('Usage: studio create "BRIEF" PROJECT_DIR | studio revise PROJECT_DIR "REQUEST" | studio retry PROJECT_DIR | studio rebuild PROJECT_DIR');
     const optionArgs = command === 'retry' || command === 'rebuild' ? [outputArg, ...rest].filter(Boolean) : rest;
     const options = Object.fromEntries(optionArgs.flatMap((arg, index) => arg.startsWith('--') && optionArgs[index + 1] ? [[arg.slice(2), optionArgs[index + 1]]] : []));
+    const sourceFiles = optionArgs.flatMap((arg, index) => arg === '--source-file' && optionArgs[index + 1] ? [optionArgs[index + 1]] : []);
     const baseUrl = options['base-url'] ?? process.env.SPOCKIFY_STUDIO_BASE_URL ?? 'http://127.0.0.1:11434';
     const modelId = options.model ?? process.env.SPOCKIFY_STUDIO_MODEL ?? 'qwen3.5:2b';
     const transport = options.transport ?? process.env.SPOCKIFY_STUDIO_TRANSPORT ?? 'ollama';
@@ -36,6 +37,7 @@ async function main() {
       revision: command === 'revise' ? outputArg : undefined,
       resume: command === 'retry',
       rebuild: command === 'rebuild',
+      sourceFiles,
       model, visionModel, imageModel,
       onProgress: (stage, detail) => process.stderr.write(`[Studio] ${stage}${detail ? ` ${JSON.stringify(detail)}` : ''}\n`),
     });

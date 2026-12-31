@@ -81,6 +81,12 @@ export class StudioImageClient {
 export function parseModelJson(content) {
   const raw = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try { return JSON.parse(raw); } catch (error) {
+    // Models sometimes emit literal LaTeX escapes inside otherwise valid JSON.
+    // Preserve the backslash as data so the planner can validate or reject the copy.
+    const escaped = raw.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
+    if (escaped !== raw) {
+      try { return JSON.parse(escaped); } catch { /* report the original parse failure below */ }
+    }
     throw new Error(`Studio model returned invalid JSON: ${error.message}; preview: ${raw.slice(0, 240)}`);
   }
 }

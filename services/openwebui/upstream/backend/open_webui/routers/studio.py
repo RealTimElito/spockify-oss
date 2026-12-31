@@ -4,7 +4,7 @@ import os
 
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from open_webui.utils.auth import get_verified_user
 from open_webui.utils.session_pool import get_session
@@ -36,20 +36,22 @@ async def forward(method: str, route: str, user_id: str, payload: dict | None = 
 
 class CreateBody(BaseModel):
     brief: str
+    sources: list[dict] = Field(default_factory=list)
 
 
 class ReviseBody(BaseModel):
     request: str
+    sources: list[dict] = Field(default_factory=list)
 
 
 @router.post('/jobs')
 async def create_job(body: CreateBody, user=Depends(get_verified_user)):
-    return await forward('POST', '/jobs', user.id, {'brief': body.brief})
+    return await forward('POST', '/jobs', user.id, {'brief': body.brief, 'sources': body.sources})
 
 
 @router.post('/jobs/{job_id}/revise')
 async def revise_job(job_id: str, body: ReviseBody, user=Depends(get_verified_user)):
-    return await forward('POST', f'/jobs/{job_id}/revise', user.id, {'request': body.request})
+    return await forward('POST', f'/jobs/{job_id}/revise', user.id, {'request': body.request, 'sources': body.sources})
 
 
 @router.get('/jobs/{job_id}')

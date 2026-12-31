@@ -61,6 +61,7 @@ from open_webui.tools.builtin import (
     generate_image,
     create_presentation,
     revise_presentation,
+    get_presentation,
     get_current_timestamp,
     grep_knowledge_files,
     kb_exec,
@@ -567,7 +568,7 @@ async def get_builtin_tools(
         from open_webui.routers.studio import configured as studio_configured
 
         if studio_configured():
-            builtin_functions.extend([create_presentation, revise_presentation])
+            builtin_functions.extend([create_presentation, revise_presentation, get_presentation])
 
     # Add code interpreter tool if builtin category enabled AND enabled globally AND model has code_interpreter capability
     if (
