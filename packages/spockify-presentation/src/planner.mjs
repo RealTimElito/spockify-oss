@@ -174,6 +174,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
     const user = `Original brief: ${brief}\nNarrative: ${outline.narrative}\nSlide ${index + 1} of ${outline.slides.length}: ${JSON.stringify(slide)}\nPrevious slide titles: ${slides.map(item => item.title).join('; ')}${noNumericEvidence ? '\nThe brief supplies no numeric measurements. Use qualitative conditions and avoid all percentages, numeric thresholds and time estimates.' : ''}`;
     const imageRequired = index === 0 && briefRequestsImage(brief);
     let detail;
+    let imageCandidate;
     for (let attempt = 0; attempt < 3; attempt++) {
       const requiredForLayout = ['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout)
         ? 'Include diagram:{"nodes":[at least two concise stage labels]}.'
@@ -196,6 +197,11 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
       try {
         detail = parseModelJson(response.content);
         if (detail.slide && typeof detail.slide === 'object') detail = detail.slide;
+        const proposedImage = detail.visualPrompt ? detail : detail.illustration;
+        if (typeof proposedImage?.visualPrompt === 'string' && proposedImage.visualPrompt.trim())
+          imageCandidate = { visualPrompt: proposedImage.visualPrompt.trim(), visualKind: proposedImage.visualKind };
+        if (imageRequired && imageCandidate && !detail.visualPrompt) Object.assign(detail, imageCandidate);
+        delete detail.illustration;
         if (detail.id !== undefined && slug(detail.id) !== slide.id) throw new Error(`Slide detail id ${detail.id} does not match requested ${slide.id}`);
         detail.points = detail.points ?? detail.bullets ?? [];
         detail.notes = detail.notes ?? detail.speakerNotes ?? detail.speaker_notes;

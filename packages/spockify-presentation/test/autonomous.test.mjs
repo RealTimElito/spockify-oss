@@ -125,6 +125,26 @@ test('requested original illustration needs a generation prompt and invalidates 
   assert.match(resumed.plan.slides[0].visualPrompt, /resident/);
 });
 
+test('a nested illustration prompt survives a retry for missing speaker notes', async () => {
+  const p = plan([slide('opening', 'cover'), slide('context', 'editorial'), slide('decision', 'closing')]);
+  let coverCalls = 0;
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    if (!match) return { content: JSON.stringify(p), receipt: { model: 'test' } };
+    const item = p.slides.find(slide => slide.id === JSON.parse(match[1]).id);
+    if (item.id === 'opening') coverCalls++;
+    const detail = item.id === 'opening' && coverCalls === 1
+      ? { points: [], notes: '', sources: [], illustration: { visualPrompt: 'A resident and a municipal worker using digital service together', visualKind: 'illustration' } }
+      : { points: item.points, notes: item.notes, sources: [] };
+    return { content: JSON.stringify(detail), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation about a fictional pilot. Use an original illustration of a person using digital service.');
+  assert.equal(coverCalls, 2);
+  assert.match(result.plan.slides[0].visualPrompt, /resident/);
+  assert.equal(result.plan.slides[0].visualKind, 'illustration');
+  assert.equal(result.plan.slides[0].illustration, undefined);
+});
+
 test('image adapter requests the selected size and records actual PNG dimensions', { skip: !magickAvailable }, async () => {
   const generated = spawnSync('magick', ['-size', '220x180', 'plasma:fractal', 'png:-'], { maxBuffer: 8_000_000 });
   assert.equal(generated.status, 0);
