@@ -23,6 +23,39 @@ function verifyChartCache(xml, expected, name) {
   }
 }
 
+async function verifyChartWorkbook(zip, chartName, expected) {
+  const relName = `ppt/charts/_rels/${path.posix.basename(chartName)}.rels`;
+  const relFile = zip.file(relName);
+  if (!relFile) throw new Error(`${chartName} has no embedded workbook relationship`);
+  const relationship = await relFile.async('string');
+  const target = relationship.match(/Target="(\.\.\/embeddings\/[^"/]+\.xlsx)"/)?.[1];
+  const workbookName = target && path.posix.normalize(path.posix.join('ppt/charts', target));
+  const workbookFile = workbookName && zip.file(workbookName);
+  if (!workbookFile) throw new Error(`${chartName} embedded workbook is missing`);
+  const workbook = await JSZip.loadAsync(await workbookFile.async('nodebuffer'));
+  const sheetFile = workbook.file('xl/worksheets/sheet1.xml');
+  const stringsFile = workbook.file('xl/sharedStrings.xml');
+  if (!sheetFile || !stringsFile) throw new Error(`${chartName} embedded workbook lacks cells or shared strings`);
+  const stringsXml = await stringsFile.async('string');
+  const strings = [...stringsXml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map(([, item]) => [...item.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/g)].map(([, text]) => decodeXml(text)).join(''));
+  const sheetXml = await sheetFile.async('string');
+  const cells = new Map([...sheetXml.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)].map(([, attrs, body]) => {
+    const address = attrs.match(/\br="([A-Z]+\d+)"/)?.[1];
+    const raw = body.match(/<v>([\s\S]*?)<\/v>/)?.[1];
+    const value = /\bt="s"/.test(attrs) ? strings[Number(raw)] : raw;
+    return [address, value];
+  }));
+  for (const [index, series] of expected.series.entries()) {
+    const column = String.fromCharCode('B'.charCodeAt(0) + index);
+    if (cells.get(`${column}1`) !== series.name) throw new Error(`${chartName} workbook series name differs from saved specification`);
+    for (const [row, label] of series.labels.entries()) {
+      if (cells.get(`A${row + 2}`) !== label) throw new Error(`${chartName} workbook category labels differ from saved specification`);
+      if (Number(cells.get(`${column}${row + 2}`)) !== series.values[row])
+        throw new Error(`${chartName} workbook plotted values differ from saved specification`);
+    }
+  }
+}
+
 function run(program, args, timeout = 120000) {
   const result = spawnSync(program, args, { encoding: 'utf8', timeout, maxBuffer: 2_000_000 });
   if (result.status !== 0) throw new Error(`${program} failed: ${result.error?.message ?? result.stderr ?? result.stdout}`);
@@ -57,7 +90,10 @@ export async function inspectPptx(file, expectedSlides, spec) {
     if (chartFiles.length !== expectedCharts || workbookFiles.length !== expectedCharts) throw new Error('PPTX native chart/workbook count differs from specification');
     const orderedCharts = chartFiles.sort((a, b) => Number(a.match(/chart(\d+)/)[1]) - Number(b.match(/chart(\d+)/)[1]));
     const chartObjects = objects.filter(object => object.kind === 'chart');
-    for (const [index, name] of orderedCharts.entries()) verifyChartCache(await zip.file(name).async('string'), chartObjects[index], name);
+    for (const [index, name] of orderedCharts.entries()) {
+      verifyChartCache(await zip.file(name).async('string'), chartObjects[index], name);
+      await verifyChartWorkbook(zip, name, chartObjects[index]);
+    }
     if (nativeTables < expectedTables) throw new Error('PPTX omitted a native table');
     if (nativePictures < expectedPictures) throw new Error('PPTX omitted a picture object');
     if (editableShapes < expectedDiagramNodes * 2) throw new Error('PPTX omitted native diagram nodes/text');

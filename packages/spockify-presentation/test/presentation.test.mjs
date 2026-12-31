@@ -84,6 +84,24 @@ test('native chart labels preserve two-decimal distinctions and identify units',
     const wrongValue = path.join(dir, 'wrong-value.pptx');
     fs.writeFileSync(wrongValue, await zip.generateAsync({ type: 'nodebuffer' }));
     await assert.rejects(inspectPptx(wrongValue, 3, spec), /plotted values differ/);
+    const workbookName = Object.keys(zip.files).find(name => /^ppt\/embeddings\/.*\.xlsx$/.test(name));
+    assert.ok(workbookName);
+    const alterWorkbook = async (innerName, before, after, outputName) => {
+      const outer = await JSZip.loadAsync(fs.readFileSync(file));
+      const workbook = await JSZip.loadAsync(await outer.file(workbookName).async('nodebuffer'));
+      const original = await workbook.file(innerName).async('string');
+      const changed = original.replace(before, after);
+      assert.notEqual(changed, original);
+      workbook.file(innerName, changed);
+      outer.file(workbookName, await workbook.generateAsync({ type: 'nodebuffer' }));
+      const output = path.join(dir, outputName);
+      fs.writeFileSync(output, await outer.generateAsync({ type: 'nodebuffer' }));
+      return output;
+    };
+    const wrongWorkbookLabel = await alterWorkbook('xl/sharedStrings.xml', '<t>2022</t>', '<t>2042</t>', 'wrong-workbook-label.pptx');
+    await assert.rejects(inspectPptx(wrongWorkbookLabel, 3, spec), /workbook category labels differ/);
+    const wrongWorkbookValue = await alterWorkbook('xl/worksheets/sheet1.xml', '<c r="B3"><v>0.89</v></c>', '<c r="B3"><v>9.89</v></c>', 'wrong-workbook-value.pptx');
+    await assert.rejects(inspectPptx(wrongWorkbookValue, 3, spec), /workbook plotted values differ/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
