@@ -62,13 +62,28 @@ test('native chart labels preserve two-decimal distinctions and identify units',
     const { spec } = compilePlan(plan);
     assert.ok(spec.slides[1].objects.some(object => object.kind === 'text' && object.text === '°C'));
     const file = path.join(dir, 'decimal.pptx');
+    const savedSeries = structuredClone(spec.slides[1].objects.find(object => object.kind === 'chart').series);
     await buildPresentation(spec, dir, file);
+    assert.deepEqual(spec.slides[1].objects.find(object => object.kind === 'chart').series, savedSeries);
+    assert.equal((await inspectPptx(file, 3, spec)).chartCount, 1);
     const zip = await JSZip.loadAsync(fs.readFileSync(file));
     const chartName = Object.keys(zip.files).find(name => /^ppt\/charts\/chart\d+\.xml$/.test(name));
     assert.ok(chartName);
     const chart = await zip.file(chartName).async('string');
     assert.match(chart, /formatCode="0\.00"/);
     assert.match(chart, /°C/);
+    const changedLabel = chart.replace('<c:v>2022</c:v>', '<c:v>2042</c:v>');
+    assert.notEqual(changedLabel, chart);
+    zip.file(chartName, changedLabel);
+    const wrongLabel = path.join(dir, 'wrong-label.pptx');
+    fs.writeFileSync(wrongLabel, await zip.generateAsync({ type: 'nodebuffer' }));
+    await assert.rejects(inspectPptx(wrongLabel, 3, spec), /category labels differ/);
+    const changedValue = chart.replace('<c:v>0.89</c:v>', '<c:v>9.89</c:v>');
+    assert.notEqual(changedValue, chart);
+    zip.file(chartName, changedValue);
+    const wrongValue = path.join(dir, 'wrong-value.pptx');
+    fs.writeFileSync(wrongValue, await zip.generateAsync({ type: 'nodebuffer' }));
+    await assert.rejects(inspectPptx(wrongValue, 3, spec), /plotted values differ/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

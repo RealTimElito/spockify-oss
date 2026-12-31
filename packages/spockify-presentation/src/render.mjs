@@ -27,7 +27,7 @@ function renderObject(pptx, slide, object, spec, specDir) {
     });
   } else if (object.kind === 'chart') {
     const decimalPlaces = Math.min(3, Math.max(0, ...object.series.flatMap(series => series.values.map(value => String(value).split('.')[1]?.length ?? 0))));
-    slide.addChart(pptx.ChartType[object.chartType], object.series, {
+    slide.addChart(pptx.ChartType[object.chartType], structuredClone(object.series), {
       ...b, objectName: object.id, altText: object.altText ?? object.id,
       showLegend: object.series.length > 1, showTitle: false,
       showCatName: false, showSerName: false,

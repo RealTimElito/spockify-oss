@@ -5,6 +5,23 @@ import { spawnSync } from 'node:child_process';
 import JSZip from 'jszip';
 
 const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+const decodeXml = value => value.replace(/&(?:amp|lt|gt|quot|apos);/g, match => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" }[match]));
+const chartPoints = xml => [...xml.matchAll(/<c:pt\b[^>]*>\s*<c:v>([\s\S]*?)<\/c:v>\s*<\/c:pt>/g)].map(([, value]) => decodeXml(value));
+
+function verifyChartCache(xml, expected, name) {
+  const series = [...xml.matchAll(/<c:ser>([\s\S]*?)<\/c:ser>/g)].map(([, value]) => value);
+  if (series.length !== expected.series.length) throw new Error(`${name} series count differs from saved specification`);
+  for (const [index, actual] of series.entries()) {
+    const category = actual.match(/<c:cat>([\s\S]*?)<\/c:cat>/)?.[1];
+    const values = actual.match(/<c:val>([\s\S]*?)<\/c:val>/)?.[1];
+    const labels = category ? chartPoints(category) : [];
+    const numbers = values ? chartPoints(values).map(Number) : [];
+    const wanted = expected.series[index];
+    if (JSON.stringify(labels) !== JSON.stringify(wanted.labels)) throw new Error(`${name} category labels differ from saved specification`);
+    if (numbers.length !== wanted.values.length || numbers.some((value, i) => !Number.isFinite(value) || value !== wanted.values[i]))
+      throw new Error(`${name} plotted values differ from saved specification`);
+  }
+}
 
 function run(program, args, timeout = 120000) {
   const result = spawnSync(program, args, { encoding: 'utf8', timeout, maxBuffer: 2_000_000 });
@@ -37,7 +54,10 @@ export async function inspectPptx(file, expectedSlides, spec) {
     const expectedTables = objects.filter(object => object.kind === 'table').length;
     const expectedPictures = objects.filter(object => object.kind === 'image').length;
     const expectedDiagramNodes = objects.filter(object => object.kind === 'diagram').reduce((n, object) => n + object.nodes.length, 0);
-    if (chartFiles.length < expectedCharts || workbookFiles.length < expectedCharts) throw new Error('PPTX omitted a native chart or embedded workbook');
+    if (chartFiles.length !== expectedCharts || workbookFiles.length !== expectedCharts) throw new Error('PPTX native chart/workbook count differs from specification');
+    const orderedCharts = chartFiles.sort((a, b) => Number(a.match(/chart(\d+)/)[1]) - Number(b.match(/chart(\d+)/)[1]));
+    const chartObjects = objects.filter(object => object.kind === 'chart');
+    for (const [index, name] of orderedCharts.entries()) verifyChartCache(await zip.file(name).async('string'), chartObjects[index], name);
     if (nativeTables < expectedTables) throw new Error('PPTX omitted a native table');
     if (nativePictures < expectedPictures) throw new Error('PPTX omitted a picture object');
     if (editableShapes < expectedDiagramNodes * 2) throw new Error('PPTX omitted native diagram nodes/text');
