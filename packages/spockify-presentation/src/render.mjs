@@ -26,6 +26,7 @@ function renderObject(pptx, slide, object, spec, specDir) {
       transparency: object.transparency ?? 0,
     });
   } else if (object.kind === 'chart') {
+    const decimalPlaces = Math.min(3, Math.max(0, ...object.series.flatMap(series => series.values.map(value => String(value).split('.')[1]?.length ?? 0))));
     slide.addChart(pptx.ChartType[object.chartType], object.series, {
       ...b, objectName: object.id, altText: object.altText ?? object.id,
       showLegend: object.series.length > 1, showTitle: false,
@@ -34,7 +35,9 @@ function renderObject(pptx, slide, object, spec, specDir) {
       chartColors: [t.accent, t.accent2, '8EA6BF', '506B83'],
       showBorder: false, showLine: false,
       showValue: object.showValues ?? false,
-      dataLabelFormatCode: object.series.some(series => series.values.some(value => !Number.isInteger(value))) ? '0.0' : '0',
+      dataLabelFormatCode: decimalPlaces ? `0.${'0'.repeat(decimalPlaces)}` : '0',
+      valAxisTitle: object.series[0]?.name,
+      valAxisTitleFontFace: t.bodyFont, valAxisTitleFontSize: 10,
       valGridLine: { color: 'DCE5EC', width: 0.7 },
       catAxisLabelColor: t.muted, valAxisLabelColor: t.muted,
       catAxisLabelFontFace: t.bodyFont, valAxisLabelFontFace: t.bodyFont,
@@ -43,7 +46,10 @@ function renderObject(pptx, slide, object, spec, specDir) {
       showCatName: false,
     });
   } else if (object.kind === 'table') {
-    slide.addTable(object.rows, {
+    const rows = object.rows.map((row, index) => row.map(cell => ({ text: cell, options: index === 0
+      ? { bold: true, color: 'FFFFFF', fill: { color: t.accent } }
+      : { fill: { color: index % 2 ? 'FFFFFF' : t.background } } })));
+    slide.addTable(rows, {
       ...b, objectName: object.id, border: { color: 'DCE5EC', pt: 0.5 },
       color: t.ink, fontFace: t.bodyFont, fontSize: object.fontSize ?? 15,
       fill: { color: 'FFFFFF' },

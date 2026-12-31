@@ -2,6 +2,14 @@ import { parseModelJson } from './model.mjs';
 import crypto from 'node:crypto';
 
 const layouts = new Set(['cover', 'editorial', 'summary', 'comparison', 'process', 'architecture', 'timeline', 'roadmap', 'chart', 'table', 'risk', 'case-study', 'photo', 'section', 'closing']);
+const requiredLayoutsForBrief = brief => [
+  [/\b(?:native|editable)\s+chart\b/i, ['chart'], 'native chart'],
+  [/\b(?:native|editable)\s+table\b|\brisk table\b|\brisktabell\b/i, ['table', 'risk'], 'native table'],
+  [/\barchitecture diagram\b/i, ['architecture'], 'architecture diagram'],
+  [/\bprocess diagram\b/i, ['process'], 'process diagram'],
+  [/\bimplementation roadmap\b|\bgenomförandeplan\b/i, ['roadmap', 'timeline'], 'implementation roadmap'],
+  [/\bside-by-side comparison\b|\bjämför på ett konkret sätt\b/i, ['comparison'], 'two-sided comparison'],
+].filter(([pattern]) => pattern.test(brief));
 export function languageForBrief(brief) {
   if (/\b(?:in Swedish|Swedish-language|på svenska)\b/i.test(brief)) return 'sv';
   if (/\b(?:in English|English-language|på engelska)\b/i.test(brief)) return 'en';
@@ -28,7 +36,7 @@ const prohibitedGuarantee = (slide, brief) => {
 };
 const unqualifiedNumber = (slide, brief) => {
   const supplied = (brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '').match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
-  for (const sentence of [slide.title, slide.message, ...(slide.points ?? []), slide.notes ?? '', ...Object.values(slide.comparison ?? {}).flat()].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
+  for (const sentence of [slide.title, slide.message, slide.chart?.title ?? '', ...(slide.points ?? []), slide.notes ?? '', ...Object.values(slide.comparison ?? {}).flat()].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
     const numbers = sentence.match(/\b\d+(?:[.,]\d+)?%?/g) ?? [];
     if (numbers.some(value => !supplied.includes(value.replace(',', '.')) && !supplied.some(input => Number(input) === Number(value.replace(',', '.')))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) return sentence.trim().slice(0, 130);
   }
@@ -46,13 +54,15 @@ export function validatePlan(plan, requestedCount) {
     slide.id = slug(slide.id || `slide-${i + 1}`) || `slide-${i + 1}`;
     if (ids.has(slide.id)) throw new Error(`Studio duplicate slide id ${slide.id}`);
     ids.add(slide.id);
-    for (const key of ['title', 'message', 'notes']) text(slide[key], `${slide.id}.${key}`, key === 'notes' ? 3500 : 500);
+    for (const key of ['title', 'message', 'notes']) text(slide[key], `${slide.id}.${key}`, key === 'notes' ? 3500 : key === 'message'
+      ? slide.layout === 'chart' ? 120 : ['table', 'risk'].includes(slide.layout) ? 150 : 260 : 500);
     if (!layouts.has(slide.layout)) throw new Error(`Studio slide ${slide.id} has unsupported layout ${slide.layout}`);
     if (!Array.isArray(slide.points) || slide.points.length > 6 || slide.points.some(point => typeof point !== 'string' || point.length > 220)) throw new Error(`Studio slide ${slide.id} has invalid points`);
     if (slide.sources !== undefined && (!Array.isArray(slide.sources) || slide.sources.some(source => typeof source !== 'string' || source.length > 500))) throw new Error(`Studio slide ${slide.id} has invalid sources`);
     if (slide.chart !== undefined) {
       if (!['bar', 'line', 'doughnut'].includes(slide.chart.type) || !Array.isArray(slide.chart.labels) || !Array.isArray(slide.chart.values) || slide.chart.labels.length < 2 || slide.chart.labels.length > 12 || slide.chart.labels.length !== slide.chart.values.length || !slide.chart.values.every(Number.isFinite)) throw new Error(`Studio slide ${slide.id} has invalid chart`);
       text(slide.chart.unit, `${slide.id}.chart.unit`, 60);
+      if (slide.chart.title !== undefined) text(slide.chart.title, `${slide.id}.chart.title`, 150);
       if (!slide.sources?.length) throw new Error(`Studio chart slide ${slide.id} needs a visible source`);
     }
     if (slide.table !== undefined && (!Array.isArray(slide.table) || slide.table.length < 2 || slide.table.length > 8 || slide.table.some(row => !Array.isArray(row) || row.length < 2 || row.length > 4 || row.some(cell => typeof cell !== 'string' || cell.length > 140)))) throw new Error(`Studio slide ${slide.id} has invalid table`);
@@ -106,8 +116,13 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
     for (const [index, slide] of candidate.slides.entries()) {
       slide.id = slug(slide.id ?? `slide-${index + 1}`) || `slide-${index + 1}`;
       if (!layouts.has(slide.layout)) throw new Error(`Studio model outline slide ${slide.id} has unsupported layout ${slide.layout}`);
-      text(slide.title, `${slide.id}.title`, 240); text(slide.message, `${slide.id}.message`, 500);
+      text(slide.title, `${slide.id}.title`, 240); text(slide.message, `${slide.id}.message`, ['chart', 'table', 'risk'].includes(slide.layout) ? 150 : 260);
+      if (/(?:^|\n)\s*[-•*]\s/.test(slide.message)) throw new Error(`outline ${slide.id} message is a bullet list, not one takeaway`);
+      if (['chart', 'table'].includes(slide.layout) && /^(?:(?:a|the|this)\s+)?(?:(?:line|bar|doughnut|native)\s+)?(?:chart|table)\s+(?:of|showing|comparing)\b/i.test(slide.message.trim())) throw new Error(`outline ${slide.id} describes its ${slide.layout} instead of stating a takeaway`);
+      if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout) && (slide.message.match(/(?:→|->|⇒|➜)/g) ?? []).length >= 2) throw new Error(`outline ${slide.id} repeats diagram stages instead of stating a takeaway`);
     }
+    for (const [, acceptable, label] of requiredLayoutsForBrief(brief))
+      if (!candidate.slides.some(slide => acceptable.includes(slide.layout))) throw new Error(`outline lacks explicitly requested ${label}`);
     return candidate;
   };
   const validCachedSlide = (candidate, outlineSlide) => {
@@ -152,7 +167,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
       persist();
       continue;
     }
-    const system = `You are the content editor for one slide of a coherent presentation. Return only JSON with points (array of 0–6 concise strings), notes (specific helpful speaker notes as one string), sources (array of exact source labels or URLs actually supplied in the brief, otherwise empty). Points add evidence, implications or actions; they do not restate the title or message. Notes may guide the presenter but audience-facing fields must never mention editability, presentation mechanics, diagram/chart descriptions or speaker notes. Use the outline language consistently in titles, labels, points and notes. A chart's message must state the analytical takeaway, not "chart comparing X and Y". Optional fields only when truly useful: diagram:{nodes:[2–6 short strings]}, table:[[strings]] with 2–8 rows, chart:{type:"bar|line|doughnut",labels:[strings],values:[numbers],unit:string} only with real supplied data and a source, visualPrompt:string for an image that materially helps, visualKind:"photo|illustration|conceptual" when visualPrompt is present. Describe a specific image subject in visualPrompt, not slide text or an editable diagram. Choose a photo for a real-world scene, illustration for a drawn scene, or conceptual for a visual metaphor. Native diagrams, charts and tables take priority when they explain data or structure better. Photo layouts require a concrete visualPrompt, and text remains native PowerPoint text over the image. If the original brief explicitly requests an illustration or photo, provide a concrete visualPrompt on the cover or most suitable editorial slide. For comparison slides include comparison:{leftLabel:string,leftPoints:string[],rightLabel:string,rightPoints:string[]}; compare two real alternatives, not unrelated features. For architecture/process/timeline/roadmap slides include diagram. For table/risk slides include table. For cover/closing slides focus on message. Do not invent a source, number, guarantee or quotation. Do not invent timeline lengths or success metrics; if useful, call them proposed targets. No markdown.`;
+    const system = `You are the content editor for one slide of a coherent presentation. Return only JSON with points (array of 0–6 concise strings), notes (specific helpful speaker notes as one string), sources (array of exact source labels or URLs actually supplied in the brief, otherwise empty). Points add evidence, implications or actions; they do not restate the title or message. Notes may guide the presenter but audience-facing fields must never mention editability, presentation mechanics, diagram/chart descriptions or speaker notes. Use the outline language consistently in titles, labels, points and notes. A chart's message must state the analytical takeaway, not "chart comparing X and Y". Optional fields only when truly useful: diagram:{nodes:[2–6 short strings]}, table:[[strings]] with 2–8 rows, chart:{type:"bar|line|doughnut",labels:[strings],values:[numbers],unit:string} only with real supplied data and a source, visualPrompt:string for an image that materially helps, visualKind:"photo|illustration|conceptual" when visualPrompt is present. Describe a specific image subject in visualPrompt, not slide text or an editable diagram. Choose a photo for a real-world scene, illustration for a drawn scene, or conceptual for a visual metaphor. Native diagrams, charts and tables take priority when they explain data or structure better. Photo layouts require a concrete visualPrompt, and text remains native PowerPoint text over the image. If the original brief explicitly requests an illustration or photo, provide a concrete visualPrompt on the cover or most suitable editorial slide. For comparison slides include comparison:{leftLabel:string,leftPoints:string[],rightLabel:string,rightPoints:string[]}; compare two real alternatives, not unrelated features. For architecture/process/timeline/roadmap slides include diagram. For table/risk slides include table; a risk or evidence-limit table should name the risk/limit and response rather than repeat a previous numeric data table. For cover/closing slides focus on message. Do not invent a source, number, guarantee or quotation. Do not invent timeline lengths or success metrics; if useful, call them proposed targets. No markdown.`;
     const user = `Original brief: ${brief}\nNarrative: ${outline.narrative}\nSlide ${index + 1} of ${outline.slides.length}: ${JSON.stringify(slide)}\nPrevious slide titles: ${slides.map(item => item.title).join('; ')}`;
     let detail;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -229,7 +244,7 @@ async function reviseIncrementally(model, brief, previousPlan, revision, onCall,
     let errorText = '';
     for (let attempt = 0; attempt < 3; attempt++) {
       const response = await model.complete([{ role: 'system', content: `You are a professional presentation editor. Return only a complete JSON slide object with the SAME id. Preserve fields not affected by the revision, including source citations and editable diagram/table/chart data. On a diagram slide, its native nodes carry the stages; the message must convey a concise implication or decision, not narrate the sequence again. visualPrompt is only for an image subject, never a layout edit; set visualPrompt:null to remove a bad one. When using an image, visualKind is photo, illustration or conceptual. Fields: id,title,message,layout,points,notes,sources and any relevant diagram/table/chart/comparison/visualPrompt/visualKind. A comparison layout must include comparison:{leftLabel,leftPoints,rightLabel,rightPoints} with two genuine alternatives. Do not invent facts, sources, timeline lengths, guarantees or numerical targets. The original user brief governs factual content.` },
-        { role: 'user', content: `Original brief: ${brief}\nRevision request: ${revision}\nSlide to revise: ${JSON.stringify(original)}\nNeighboring slide titles: ${previousPlan.slides.map(s => s.title).join('; ')}${errorText ? `\nPrior response failed validation. ${/unsupported number|source|citation|guarantee/i.test(errorText) ? 'Remove unsupported quantities, sources and absolute guarantees entirely; use only the original brief for factual content.' : errorText} Return a corrected complete slide.` : ''}` }], { maxTokens: 3500, temperature: 0.1 });
+        { role: 'user', content: `Original brief: ${brief}\nRevision request: ${revision}\nSlide to revise: ${JSON.stringify(original)}\nNeighboring slide titles: ${previousPlan.slides.map(s => s.title).join('; ')}${errorText ? `\nPrior response failed validation. ${/unsupported number|source|citation|guarantee/i.test(errorText) ? 'Remove unsupported quantities, sources and absolute guarantees entirely; use only the original brief for factual content.' : /message must contain/i.test(errorText) ? 'The message is still too long. Write one takeaway under 95 characters; move secondary claims and caveats into points or notes. Preserve the native chart, table or diagram and its source.' : errorText} Return a corrected complete slide.` : ''}` }], { maxTokens: 3500, temperature: 0.1 });
       onCall?.({ stage: 'revision-slide', slideId: id, attempt: attempt + 1, content: response.content, receipt: response.receipt });
       receipts.push({ stage: 'revision-slide', slideId: id, ...response.receipt });
       try {

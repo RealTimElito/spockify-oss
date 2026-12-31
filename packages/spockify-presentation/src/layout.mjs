@@ -98,6 +98,7 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
     } else if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout)) {
       diagram(w, slide, theme, slide.layout, plan.language);
     } else if (slide.layout === 'chart' && slide.chart) {
+      w.text('chart-reference', slide.chart.title ? `${slide.chart.title} · ${slide.chart.unit}` : slide.chart.unit, 0.72, 1.5, 8.1, 0.28, 11, { color: theme.muted });
       w.objects.push({ id: w.id('chart'), kind: 'chart', chartType: slide.chart.type,
         series: [{ name: slide.chart.unit, labels: slide.chart.labels, values: slide.chart.values }],
         box: { x: 0.72, y: 1.85, w: 8.1, h: 4.62 }, altText: `${slide.message}. ${slide.chart.unit}`, showValues: true });
@@ -107,7 +108,7 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
       w.source();
     } else if (['table', 'risk'].includes(slide.layout) && slide.table) {
       w.text('table-message', slide.message, 0.72, 1.72, 11.9, 0.7, 22, { bold: true });
-      w.objects.push({ id: w.id('table'), kind: 'table', rows: slide.table, box: { x: 0.73, y: 2.58, w: 11.88, h: Math.min(3.82, slide.table.length * 0.58) }, fontSize: slide.table.length > 6 ? 12 : 15 });
+      w.objects.push({ id: w.id('table'), kind: 'table', rows: slide.table, box: { x: 0.73, y: 2.58, w: 11.88, h: Math.min(3.82, slide.table.length * 0.58) }, fontSize: slide.table.length > 7 ? 12.5 : slide.table.length > 6 ? 13.5 : 15 });
       w.source();
     } else if (slide.layout === 'comparison') {
       const half = Math.ceil(slide.points.length / 2);

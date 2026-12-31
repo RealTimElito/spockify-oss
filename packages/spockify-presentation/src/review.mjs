@@ -33,11 +33,20 @@ const normalizedCopy = value => String(value).toLocaleLowerCase().normalize('NFK
 export function audienceCopyIssues(plan) {
   const issues = [];
   const seenPoints = new Map();
+  const seenTables = new Map();
   const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
   const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
   for (const slide of plan.slides) {
+    if (slide.table) {
+      const key = JSON.stringify(slide.table);
+      const previous = seenTables.get(key);
+      if (previous) issues.push({ slideId: slide.id, severity: 'major', problem: `Native table duplicates slide ${previous} despite a different slide purpose`, change: 'Use a distinct table that supports this slide’s purpose, or choose a more suitable layout' });
+      else seenTables.set(key, slide.id);
+    }
     if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout) && (slide.message.match(/(?:→|->|⇒|➜)/g) ?? []).length >= 2)
       issues.push({ slideId: slide.id, severity: 'major', problem: 'The slide message repeats diagram stages instead of stating an implication or decision', change: 'Keep stage labels in the native diagram; make the message a concise audience-facing takeaway grounded in the brief' });
+    if (['chart', 'table'].includes(slide.layout) && /^(?:(?:a|the|this)\s+)?(?:(?:line|bar|doughnut|native)\s+)?(?:chart|table)\s+(?:of|showing|comparing)\b/i.test(slide.message.trim()))
+      issues.push({ slideId: slide.id, severity: 'major', problem: 'The slide message describes a chart or table instead of explaining what the evidence means', change: 'State the supported comparison or decision; keep chart/table identification in labels and notes' });
     for (const [field, value] of [['title', slide.title], ['message', slide.message], ...slide.points.map((point, index) => [`point ${index + 1}`, point])]) {
       if (metaCopy.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} describes the presentation instead of the subject: ${value.slice(0, 130)}`, change: 'Replace production instructions with a specific audience-facing claim or decision' });
       if (unsupportedGuarantee.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });
@@ -106,7 +115,10 @@ export function deterministicReview(plan, spec, checks, brief = '') {
     const textObjects = slide.objects.filter(object => object.kind === 'text');
     for (const object of slide.objects) {
       if (object.kind === 'text' && object.size < 10) issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} font ${object.size}pt is too small`, change: 'Increase text size and shorten content' });
-      if (object.kind === 'text' && object.text.length > Math.max(100, object.box.w * object.box.h * object.size * 0.53)) issues.push({ slideId: slide.id, severity: 'minor', problem: `${object.id} may overflow its box`, change: 'Shorten text or enlarge its box' });
+      if (object.kind === 'text') {
+        const capacity = Math.max(100, object.box.w * object.box.h * object.size * 0.53);
+        if (object.text.length > capacity) issues.push({ slideId: slide.id, severity: object.text.length > capacity * 1.5 ? 'major' : 'minor', problem: `${object.id} may overflow its box`, change: 'Shorten text or enlarge its box' });
+      }
       if (object.kind === 'text') {
         const background = textBackground(slide, object, spec.theme);
         if (background && contrast(object.color ?? spec.theme.ink, background) < (object.size >= 24 ? 3 : 4.5))

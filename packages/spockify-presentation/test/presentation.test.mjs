@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { loadSpec, validateSpec } from '../src/spec.mjs';
 import { buildPresentation } from '../src/render.mjs';
 import { inspectPptx } from '../src/qa.mjs';
+import { compilePlan } from '../src/layout.mjs';
+import JSZip from 'jszip';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const example = path.join(root, 'examples/secure-ai-roadmap.json');
@@ -44,6 +46,28 @@ test('export contains native chart data, notes, text, shapes and slide master', 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('native chart labels preserve two-decimal distinctions and identify units', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-decimal-chart-'));
+  try {
+    const plan = { title: 'Annual anomalies', audience: 'Researchers', purpose: 'Compare supplied values', language: 'en', visualStyle: 'research', narrative: 'Data to interpretation', slides: [
+      { id: 'cover', title: 'Annual anomalies', message: 'A bounded comparison', layout: 'cover', points: [], notes: 'Introduce the supplied data.', sources: [] },
+      { id: 'values', title: 'The years differ', message: '2022 is above 2021', layout: 'chart', points: [], notes: 'Explain the values.', sources: ['NASA GISTEMP v4'], chart: { type: 'line', labels: ['2021', '2022'], values: [0.85, 0.89], unit: '°C' } },
+      { id: 'close', title: 'Use the full series', message: 'Interpret cautiously', layout: 'closing', points: [], notes: 'Close the comparison.', sources: [] },
+    ] };
+    const { spec } = compilePlan(plan);
+    assert.ok(spec.slides[1].objects.some(object => object.kind === 'text' && object.text === '°C'));
+    const file = path.join(dir, 'decimal.pptx');
+    await buildPresentation(spec, dir, file);
+    const zip = await JSZip.loadAsync(fs.readFileSync(file));
+    const chartName = Object.keys(zip.files).find(name => /^ppt\/charts\/chart\d+\.xml$/.test(name));
+    assert.ok(chartName);
+    const chart = await zip.file(chartName).async('string');
+    assert.match(chart, /formatCode="0\.00"/);
+    assert.match(chart, /°C/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('copied specification and assets rebuild outside source checkout', async () => {

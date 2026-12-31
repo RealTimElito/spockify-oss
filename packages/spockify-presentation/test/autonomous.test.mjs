@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { validatePlan, planPresentation, requestedSlideCount, languageForBrief } from '../src/planner.mjs';
 import { compilePlan } from '../src/layout.mjs';
-import { imageRequestForSlide } from '../src/image-direction.mjs';
+import { briefRequestsImage, imageRequestForSlide } from '../src/image-direction.mjs';
 import { StudioImageClient } from '../src/model.mjs';
 import { audienceCopyIssues, deterministicReview } from '../src/review.mjs';
 import { runStudio } from '../src/workflow.mjs';
@@ -83,6 +83,13 @@ test('image direction follows each slide composition and keeps text and data nat
   assert.throws(() => validatePlan(plan([slide('a', 'cover', { visualKind: 'photo' }), slide('b', 'editorial'), slide('c', 'closing')])), /visualKind needs an image prompt/);
 });
 
+test('image request detection respects explicit negation and text-free image instructions', () => {
+  assert.equal(briefRequestsImage('No photo or generated illustration is needed for this technical presentation.'), false);
+  assert.equal(briefRequestsImage('Use an original illustration without written text.'), true);
+  assert.equal(briefRequestsImage('Använd en relevant originalillustration utan skriven text.'), true);
+  assert.equal(briefRequestsImage('Create an eight-slide analytical deck with native charts and a table.'), false);
+});
+
 test('image adapter requests the selected size and records actual PNG dimensions', { skip: !magickAvailable }, async () => {
   const generated = spawnSync('magick', ['-size', '220x180', 'plasma:fractal', 'png:-'], { maxBuffer: 8_000_000 });
   assert.equal(generated.status, 0);
@@ -149,6 +156,26 @@ test('outline language and required diagram survive model correction retries', a
   assert.deepEqual(result.plan.slides[1].diagram.nodes, ['Prepare', 'Pilot', 'Review']);
 });
 
+test('outline cannot omit an explicitly requested native chart', async () => {
+  const missing = plan([slide('opening', 'cover'), slide('analysis', 'editorial'), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /outline lacks explicitly requested native chart/);
+    return { content: JSON.stringify(missing), receipt: { model: 'test' } };
+  } };
+  await assert.rejects(planPresentation(fake, 'Create a presentation with a native chart of supplied values 1 and 2.'), /outline lacks explicitly requested native chart/);
+  assert.equal(calls, 3);
+});
+
+test('outline rejects a chart-format description as its audience takeaway', async () => {
+  const poor = plan([slide('opening', 'cover'), slide('analysis', 'chart', { message: 'A line chart of the annual values' }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async () => ({ content: JSON.stringify(poor), receipt: { model: 'test', call: ++calls } }) };
+  await assert.rejects(planPresentation(fake, 'Create a presentation with a native chart of values 1 and 2.'), /describes its chart instead of stating a takeaway/);
+  assert.equal(calls, 3);
+});
+
 test('process-detail retries state the point cap and diagram requirement', async () => {
   const p = plan([slide('opening', 'cover'), slide('flow', 'process', { diagram: { nodes: ['Report', 'Review', 'Audit'] } }), slide('decision', 'closing')]);
   let flowCalls = 0;
@@ -200,6 +227,19 @@ test('targeted revision rejects an invented guarantee and preserves other slides
   assert.equal(calls, 2);
   assert.deepEqual(result.plan.slides[0], p.slides[0]);
   assert.equal(result.plan.slides[1].message, 'Local queuing reduces the risk of lost handoffs.');
+});
+
+test('chart correction retries ask for one short takeaway', async () => {
+  const p = plan([slide('opening', 'cover'), slide('values', 'chart', { chart: { type: 'line', labels: ['2021', '2022'], values: [0.85, 0.89], unit: '°C' }, sources: ['NASA data'] }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /one takeaway under 95 characters/);
+    return { content: JSON.stringify({ ...p.slides[1], message: calls === 1 ? 'A finding that repeats itself and several unnecessary caveats. '.repeat(4) : 'The later year is warmer within this supplied pair.' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation with data 2021 0.85 and 2022 0.89. NASA data.', { previousPlan: p, revision: 'Clarify the comparison', affectedIds: ['values'] });
+  assert.equal(calls, 2);
+  assert.equal(result.plan.slides[1].message, 'The later year is warmer within this supplied pair.');
 });
 
 test('planning checkpoint resumes validated slides and rejects a different brief', async () => {
@@ -267,6 +307,11 @@ test('known audience-copy defects are flagged and Swedish renderer labels are lo
   assert.ok(englishIssues.some(issue => issue.slideId === 'decision' && issue.problem.includes('unqualified guarantee')));
   const stages = plan([slide('opening', 'cover'), slide('flow', 'process', { message: 'Report → Review → Approve → Archive', diagram: { nodes: ['Report', 'Review', 'Approve', 'Archive'] } }), slide('decision', 'closing')]);
   assert.ok(audienceCopyIssues(stages).some(issue => issue.slideId === 'flow' && issue.problem.includes('repeats diagram stages')));
+  const data = plan([slide('opening', 'cover'), slide('trend', 'chart', { message: 'A line chart of the six annual anomalies', chart: { type: 'line', labels: ['A', 'B'], values: [1, 2], unit: '°C' }, sources: ['Source supplied in brief'] }), slide('decision', 'closing')]);
+  assert.ok(audienceCopyIssues(data).some(issue => issue.slideId === 'trend' && issue.problem.includes('evidence means')));
+  const repeatedTable = [['Year', 'Value'], ['A', 'B']];
+  const tables = plan([slide('opening', 'cover'), slide('values', 'table', { table: repeatedTable }), slide('limits', 'risk', { table: repeatedTable }), slide('decision', 'closing')]);
+  assert.ok(audienceCopyIssues(tables).some(issue => issue.slideId === 'limits' && issue.problem.includes('duplicates slide values')));
 });
 
 test('unsupported numbers are flagged before acceptance', () => {
@@ -274,6 +319,13 @@ test('unsupported numbers are flagged before acceptance', () => {
   const { spec } = compilePlan(p);
   const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 }, 'Create a presentation about a fictional program.');
   assert.ok(issues.some(issue => issue.severity === 'major' && issue.problem.includes('30%')));
+});
+
+test('grossly overlong native table headlines require correction', () => {
+  const p = plan([slide('opening', 'cover'), slide('data', 'table', { message: 'A very long heading that repeats provenance details instead of stating the finding. '.repeat(3), table: [['Year', 'Value'], ['A', 'B']] }), slide('decision', 'closing')]);
+  const { spec } = compilePlan(p);
+  const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 });
+  assert.ok(issues.some(issue => issue.slideId === 'data' && issue.severity === 'major' && issue.problem.includes('may overflow its box')));
 });
 
 test('contrast review uses the actual text panel and catches low contrast inside it', () => {

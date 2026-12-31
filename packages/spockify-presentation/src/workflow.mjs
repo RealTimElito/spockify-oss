@@ -6,7 +6,7 @@ import { compilePlan } from './layout.mjs';
 import { buildPresentation } from './render.mjs';
 import { inspectPptx, renderPreview, writeManifest } from './qa.mjs';
 import { deterministicReview, editorialReview, visualReview } from './review.mjs';
-import { imageRequestForSlide } from './image-direction.mjs';
+import { briefRequestsImage, imageRequestForSlide } from './image-direction.mjs';
 
 const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -60,7 +60,7 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         checkpoint: resume && !effectiveRevision ? checkpoint : undefined,
         onCheckpoint: progress => writeJson(path.join(versionDir, 'planning-progress.json'), progress) });
     let plan = planned.plan;
-    const requestedVisual = /\b(?:illustration|illustrationer|photograph|photo|photos|image|images|fotografi|foton|bilder|bild)\b/i.test(old.brief);
+    const requestedVisual = briefRequestsImage(old.brief);
     const inference = [{ stage: 'planning-narrative', ...planned.receipt }];
     writeJson(path.join(versionDir, 'plan.json'), plan);
     const assetDir = path.join(versionDir, 'assets');
