@@ -19,6 +19,10 @@ def test_studio_native_tool_intent_for_ordinary_requests():
         [{'role': 'user', 'content': 'Make slide 3 more concise in the deck.'}],
         'gpt-oss-120b',
     )
+    assert native_tool_intent(
+        [{'role': 'user', 'content': 'Ändra presentationen och lägg till en bild med tydlig rekommendation.'}],
+        'gpt-oss-20b',
+    )
 
 
 def test_studio_native_tool_intent_avoids_unrelated_or_unsupported_requests():

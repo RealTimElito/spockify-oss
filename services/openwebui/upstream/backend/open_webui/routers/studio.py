@@ -30,8 +30,8 @@ def native_tool_intent(messages: list[dict], model_id: str) -> bool:
     if not isinstance(content, str):
         return False
     return bool(
-        re.search(r'\b(?:presentation|powerpoint|pptx|slides?|deck|bildspel|bilderna)\b', content, re.I)
-        and re.search(r'\b(?:create|make|build|generate|prepare|produce|design|revise|edit|update|change|add|remove|download|retrieve|get|show|skapa|gör|bygg|generera|ändra|uppdatera|visa|ladda ner)\b', content, re.I)
+        re.search(r'\b(?:presentations?|presentationen|presentationer|presentationerna|powerpoint|pptx|slides?|deck|bildspel(?:et)?|bild(?:er|erna|en)?)\b', content, re.I)
+        and re.search(r'\b(?:create|make|build|generate|prepare|produce|design|revise|edit|update|change|add|remove|download|retrieve|get|show|skapa|gör|bygg|generera|ändra|uppdatera|visa|ladda ner|lägg till)\b', content, re.I)
     )
 
 
