@@ -7,6 +7,7 @@ import { loadSpec, validateSpec } from '../src/spec.mjs';
 import { buildPresentation } from '../src/render.mjs';
 import { inspectPptx, renderPreview } from '../src/qa.mjs';
 import { renderedTextReview } from '../src/rendered-text-review.mjs';
+import { deterministicReview } from '../src/review.mjs';
 import { compilePlan } from '../src/layout.mjs';
 import JSZip from 'jszip';
 
@@ -112,5 +113,34 @@ test('actual PDF text bounds reveal overflow and clear after the native box is e
     const corrected = renderedTextReview(spec, renderPreview(second, dir, 1).pdfFile);
     assert.equal(corrected.matched, 1);
     assert.deepEqual(corrected.issues, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a visibly overlapping export is caught by native geometry when PDF text cannot be matched', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-overlap-test-'));
+  try {
+    const { spec } = loadSpec(example);
+    spec.slides = [{ id: 'overlap', title: 'Controlled overlap', purpose: 'Test visible text overlap', notes: 'Synthetic defect', objects: [
+      { id: 'first-text', kind: 'text', text: 'Operational readiness requires a bounded pilot and clear ownership.', size: 25,
+        box: { x: 1, y: 2, w: 9, h: 0.7 } },
+      { id: 'second-text', kind: 'text', text: 'Privacy review must finish before the service opens to users.', size: 25,
+        box: { x: 1, y: 2.16, w: 9, h: 0.7 } },
+    ] }];
+    const pptx = path.join(dir, 'overlap.pptx');
+    await buildPresentation(spec, dir, pptx);
+    const rendered = renderedTextReview(spec, renderPreview(pptx, dir, 1).pdfFile);
+    assert.ok(rendered.matched < rendered.eligible);
+    const plan = { language: 'en', slides: [{ id: 'overlap', title: 'Controlled overlap', message: 'A controlled synthetic defect.',
+      layout: 'editorial', points: [], notes: 'Synthetic defect', sources: [] }] };
+    const issues = deterministicReview(plan, spec, { slideCount: 1, noteCount: 1 }, '', rendered);
+    assert.ok(issues.some(issue => issue.severity === 'major' && issue.problem.includes('first-text overlaps second-text')));
+    spec.slides[0].objects[1].box.y = 3;
+    const correctedPptx = path.join(dir, 'separated.pptx');
+    await buildPresentation(spec, dir, correctedPptx);
+    const corrected = renderedTextReview(spec, renderPreview(correctedPptx, dir, 1).pdfFile);
+    assert.equal(corrected.matched, corrected.eligible);
+    assert.ok(!deterministicReview(plan, spec, { slideCount: 1, noteCount: 1 }, '', corrected)
+      .some(issue => issue.problem.includes('overlaps')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
