@@ -202,6 +202,9 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       }
       const renderedText = renderedTextReview(spec, preview.pdfFile);
       writeJson(path.join(passDir, 'rendered-text-review.json'), renderedText);
+      const renderedTextVerified = renderedText.matched === renderedText.eligible;
+      if (!renderedTextVerified && !state.limitations.some(item => item.stage === 'rendered-text-review'))
+        state.limitations.push({ stage: 'rendered-text-review', reason: `PDF text extraction matched ${renderedText.matched}/${renderedText.eligible} eligible native text objects; unmatched text requires manual inspection` });
       const deterministic = [...deterministicReview(plan, spec, checks, groundedBrief, renderedText), ...renderedText.issues];
       writeJson(path.join(passDir, 'deterministic-review.json'), { issues: deterministic, renderedText: { matched: renderedText.matched, eligible: renderedText.eligible } });
       const issues = [...editorial.issues, ...visual.issues, ...deterministic];
@@ -213,8 +216,8 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       if (coverMissing && !state.limitations.some(item => item.stage === 'designing-presentation' && /supplied cover image/.test(item.reason)))
         state.limitations.push({ stage: 'designing-presentation', reason: 'The supplied cover image could not be placed in the final slide layout' });
       final = { pass: pass + 1, pptxFile, pdfFile: preview.pdfFile, slideImages: preview.pngFiles, checks, manifest: path.join(passDir, 'manifest.json'), manifestFiles: manifest.files.length,
-        issues, visualReviewed: !visual.unavailable, visionQualified, missingAssets, requestedVisualOmitted, suppliedImageOmitted: coverMissing };
-      writeJson(path.join(passDir, 'acceptance.json'), { ...final, accepted: fatal(issues).length === 0 && !visual.unavailable && visionQualified && missingAssets.length === 0 && !requestedVisualOmitted });
+        issues, visualReviewed: !visual.unavailable, visionQualified, renderedTextVerified, missingAssets, requestedVisualOmitted, suppliedImageOmitted: coverMissing };
+      writeJson(path.join(passDir, 'acceptance.json'), { ...final, accepted: fatal(issues).length === 0 && !visual.unavailable && visionQualified && renderedTextVerified && missingAssets.length === 0 && !requestedVisualOmitted });
       if (!fatal(actionableIssues).length) break;
       if (pass === maxCorrections) break;
       stage('applying-corrections', { pass: pass + 1, issues: fatal(actionableIssues) });
@@ -243,7 +246,7 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
     }
     writeJson(path.join(versionDir, 'inference-receipts.json'), inference);
     if (final.requestedVisualOmitted) state.limitations.push({ stage: 'designing-presentation', reason: 'Brief requested an illustration or photo, but the model plan omitted a visual prompt' });
-    state.status = fatal(final.issues).length || !final.visualReviewed || !final.visionQualified || final.missingAssets.length || final.requestedVisualOmitted || final.suppliedImageOmitted ? 'partial' : 'accepted';
+    state.status = fatal(final.issues).length || !final.visualReviewed || !final.visionQualified || !final.renderedTextVerified || final.missingAssets.length || final.requestedVisualOmitted || final.suppliedImageOmitted ? 'partial' : 'accepted';
     state.accepted = state.status === 'accepted';
     state.final = final;
     state.finishedAt = now();

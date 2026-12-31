@@ -101,6 +101,11 @@ test('actual PDF text bounds reveal overflow and clear after the native box is e
     const overflow = renderedTextReview(spec, renderPreview(first, dir, 1).pdfFile);
     assert.equal(overflow.matched, 1);
     assert.ok(overflow.issues.some(issue => issue.problem.includes('long-copy rendered text extends')));
+    const changed = structuredClone(spec);
+    changed.slides[0].objects[0].text = 'Unrelated words that are absent from this rendered document';
+    const unmatched = renderedTextReview(changed, path.join(dir, 'overflow.pdf'));
+    assert.equal(unmatched.matched, 0);
+    assert.equal(unmatched.eligible, 1);
     spec.slides[0].objects[0].box.h = 1.8;
     const second = path.join(dir, 'corrected.pptx');
     await buildPresentation(spec, dir, second);
