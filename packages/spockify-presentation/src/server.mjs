@@ -59,7 +59,8 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
     request.on('error', reject);
   });
   return http.createServer(async (request, response) => {
-    const pathname = new URL(request.url, 'http://localhost').pathname;
+    const requestUrl = new URL(request.url, 'http://localhost');
+    const pathname = requestUrl.pathname;
     if (pathname === '/health' && request.method === 'GET') return json(response, 200, { status: 'ok', active: Boolean(activeId) });
     if (!authenticate(request) || !owner(request)) return json(response, 401, { error: 'Studio service authentication required' });
     const match = pathname.match(/^\/jobs\/([^/]+)(?:\/files\/(pptx|pdf))?$/);
@@ -112,11 +113,22 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
     if (!dir) return json(response, 404, { error: 'Not found' });
     const project = fs.existsSync(path.join(dir, 'project.json')) ? readJson(path.join(dir, 'project.json')) : null;
     const latest = project?.versions?.at(-1);
-    const stateFile = latest ? path.join(latest.directory, 'state.json') : null;
-    const state = stateFile && fs.existsSync(stateFile) ? readJson(stateFile) : { status: 'queued', stage: 'queued', events: [] };
+    const versionDir = version => path.join(dir, 'versions', String(version).padStart(4, '0'));
+    const stateForVersion = version => {
+      const file = path.join(versionDir(version), 'state.json');
+      return fs.existsSync(file) ? readJson(file) : null;
+    };
+    const state = latest ? stateForVersion(latest.version) ?? { status: 'queued', stage: 'queued', events: [] }
+      : { status: 'queued', stage: 'queued', events: [] };
     const pending = activeId === id && (!latest || latest.version < activeTargetVersion);
     const startupError = startupErrors.get(id);
     const failedBeforeStart = !pending && ((!project && activeId !== id) || (startupError && (!latest || latest.version < startupError.version)));
+    const versions = (project?.versions ?? []).map(item => {
+      const saved = stateForVersion(item.version);
+      return { version: item.version, status: saved?.status ?? item.status, accepted: saved?.accepted ?? false,
+        files: saved?.final ? { pptx: `/jobs/${id}/files/pptx?version=${item.version}`, pdf: `/jobs/${id}/files/pdf?version=${item.version}` } : null };
+    });
+    const availableVersion = [...versions].reverse().find(item => item.files)?.version ?? null;
     if (request.method === 'GET' && !fileType) return json(response, 200, {
       id, status: pending ? 'queued' : failedBeforeStart ? 'failed' : state.status === 'running' && activeId !== id ? 'interrupted' : state.status,
       stage: pending ? 'queued' : failedBeforeStart ? 'startup' : state.stage,
@@ -127,14 +139,21 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
         : state.status === 'running' && activeId !== id
         ? [...(state.limitations ?? []), { stage: state.stage, reason: 'Worker process stopped; inspect project state and lock before manual retry' }]
         : state.limitations ?? [],
-      files: !pending && !failedBeforeStart && state.final ? { pptx: `/jobs/${id}/files/pptx`, pdf: `/jobs/${id}/files/pdf` } : null,
+      files: !pending && !failedBeforeStart && state.final ? { pptx: `/jobs/${id}/files/pptx?version=${state.version}`, pdf: `/jobs/${id}/files/pdf?version=${state.version}` } : null,
+      availableVersion, versions,
     });
-    if (request.method === 'GET' && fileType && (pending || failedBeforeStart)) return json(response, 409, { error: 'Requested Studio version is not ready' });
-    if (request.method === 'GET' && fileType && state.final) {
-      const file = fileType === 'pptx' ? state.final.pptxFile : state.final.pdfFile;
+    const versionText = requestUrl.searchParams.get('version');
+    const requestedVersion = versionText === null ? latest?.version : Number(versionText);
+    if (versionText !== null && (!Number.isSafeInteger(requestedVersion) || requestedVersion < 1 || !project?.versions?.some(item => item.version === requestedVersion)))
+      return json(response, 400, { error: 'Unknown Studio version' });
+    if (request.method === 'GET' && fileType && (pending || failedBeforeStart) && versionText === null)
+      return json(response, 409, { error: 'Requested Studio version is not ready' });
+    const selectedState = requestedVersion ? stateForVersion(requestedVersion) : null;
+    if (request.method === 'GET' && fileType && selectedState?.final) {
+      const file = fileType === 'pptx' ? selectedState.final.pptxFile : selectedState.final.pdfFile;
       let absolute;
       try { absolute = fs.realpathSync(file); } catch { return json(response, 404, { error: 'File unavailable' }); }
-      if (!absolute.startsWith(`${dir}${path.sep}`) || !fs.statSync(absolute).isFile()) return json(response, 404, { error: 'File unavailable' });
+      if (!absolute.startsWith(`${versionDir(requestedVersion)}${path.sep}`) || !fs.statSync(absolute).isFile()) return json(response, 404, { error: 'File unavailable' });
       response.writeHead(200, { 'content-type': fileType === 'pptx' ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'application/pdf',
         'content-disposition': `attachment; filename="${path.basename(absolute)}"`, 'content-length': fs.statSync(absolute).size, 'cache-control': 'private, no-store' });
       fs.createReadStream(absolute).pipe(response);

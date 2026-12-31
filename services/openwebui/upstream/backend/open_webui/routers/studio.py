@@ -60,12 +60,16 @@ async def get_job(job_id: str, user=Depends(get_verified_user)):
 
 
 @router.get('/jobs/{job_id}/files/{kind}')
-async def get_file(job_id: str, kind: str, user=Depends(get_verified_user)):
+async def get_file(job_id: str, kind: str, version: int | None = None, user=Depends(get_verified_user)):
     if kind not in ('pptx', 'pdf'):
         raise HTTPException(status_code=404, detail='File unavailable')
     if not configured():
         raise HTTPException(status_code=503, detail='Studio presentation worker is not configured')
     url = os.environ['SPOCKIFY_STUDIO_URL'].rstrip('/') + f'/jobs/{job_id}/files/{kind}'
+    if version is not None:
+        if version < 1:
+            raise HTTPException(status_code=400, detail='Invalid Studio version')
+        url += f'?version={version}'
     session = await get_session()
     try:
         async with session.get(url, headers={

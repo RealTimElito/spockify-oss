@@ -305,11 +305,13 @@ async def _studio_wait(job_id: str, user_id: str, target_version: int, event_emi
             }})
         if state.get('status') in ('accepted', 'partial', 'failed', 'interrupted'):
             if state['status'] in ('failed', 'interrupted'):
-                return json.dumps({'job_id': job_id, 'status': state['status'], 'stage': state.get('stage'), 'limitations': state.get('limitations', [])})
+                return json.dumps({'job_id': job_id, 'status': state['status'], 'stage': state.get('stage'),
+                                   'available_version': state.get('availableVersion'), 'limitations': state.get('limitations', [])})
             return json.dumps({
                 'job_id': job_id, 'status': state['status'], 'accepted': state.get('accepted', False),
-                'pptx_url': f'/api/v1/studio/jobs/{job_id}/files/pptx',
-                'pdf_url': f'/api/v1/studio/jobs/{job_id}/files/pdf',
+                'version': target_version,
+                'pptx_url': f'/api/v1/studio/jobs/{job_id}/files/pptx?version={target_version}',
+                'pdf_url': f'/api/v1/studio/jobs/{job_id}/files/pdf?version={target_version}',
                 'limitations': state.get('limitations', []),
             }, ensure_ascii=False)
         await asyncio.sleep(2)
@@ -396,12 +398,14 @@ async def revise_presentation(
 
 async def get_presentation(
     job_id: str,
+    version: int = 0,
     __user__: dict = None,
 ) -> str:
     """Retrieve the status and download links for a previously created Studio presentation.
 
     :param job_id: Studio project ID returned by create_presentation or revise_presentation
-    :return: JSON containing current status, version, PPTX/PDF links when ready, and limitations
+    :param version: Optional saved version number; use 0 for the latest available file
+    :return: JSON containing current status, saved versions, pinned PPTX/PDF links, and limitations
     """
     user_id = (__user__ or {}).get('id')
     if not user_id:
@@ -413,9 +417,17 @@ async def get_presentation(
             'version': state.get('version'), 'accepted': state.get('accepted', False),
             'limitations': state.get('limitations', []),
         }
-        if state.get('files') and state.get('status') in ('accepted', 'partial'):
-            result['pptx_url'] = f'/api/v1/studio/jobs/{job_id}/files/pptx'
-            result['pdf_url'] = f'/api/v1/studio/jobs/{job_id}/files/pdf'
+        versions = state.get('versions', [])
+        result['versions'] = [{'version': item.get('version'), 'status': item.get('status'), 'accepted': item.get('accepted')}
+                              for item in versions]
+        ready = next((item for item in versions if item.get('version') == version and item.get('files')), None) if version else next(
+            (item for item in reversed(versions) if item.get('files')), None)
+        if ready:
+            result['available_version'] = ready['version']
+            result['pptx_url'] = f'/api/v1/studio/jobs/{job_id}/files/pptx?version={ready["version"]}'
+            result['pdf_url'] = f'/api/v1/studio/jobs/{job_id}/files/pdf?version={ready["version"]}'
+        elif version:
+            result['error'] = 'Requested Studio version has no completed files'
         return json.dumps(result, ensure_ascii=False)
     except Exception as error:
         log.warning('Studio status lookup failed: %s', error)

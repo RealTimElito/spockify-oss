@@ -267,6 +267,30 @@ test('outline language and required diagram survive model correction retries', a
   assert.deepEqual(result.plan.slides[1].diagram.nodes, ['Prepare', 'Pilot', 'Review']);
 });
 
+test('outline retry turns an overlong message into a short takeaway', async () => {
+  const good = plan([slide('opening', 'cover'), slide('risks', 'risk', {
+    message: 'A bounded pilot needs human review of intake risks.',
+    table: [['Risk', 'Response'], ['Duplicate submissions', 'Human review']],
+  }), slide('decision', 'closing')]);
+  let outlines = 0;
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    if (!match) {
+      outlines++;
+      assert.match(messages[0].content, /under 120 characters/);
+      if (outlines === 2) assert.match(messages[1].content, /No bullet lists, table rows/);
+      const bad = structuredClone(good);
+      bad.slides[1].message = 'Risk | Response\n' + 'Duplicate submissions | Human review\n'.repeat(8);
+      return { content: JSON.stringify(outlines === 1 ? bad : good), receipt: { model: 'test' } };
+    }
+    const item = good.slides.find(slide => slide.id === JSON.parse(match[1]).id);
+    return { content: JSON.stringify({ points: item.points, notes: item.notes, sources: [], table: item.table }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a three-slide executive presentation with a native risk table.');
+  assert.equal(outlines, 2);
+  assert.equal(result.plan.slides[1].message, good.slides[1].message);
+});
+
 test('unsupported percentages inside a native risk table trigger qualitative retry', async () => {
   const p = plan([slide('opening', 'cover'), slide('risks', 'risk', { table: [['Risk', 'Response'], ['Workload', 'Pause for human review']] }), slide('decision', 'closing')]);
   let riskCalls = 0;
@@ -744,7 +768,9 @@ test('persisted workflow builds, reviews, accepts and versions an editable prese
 test('Studio job service enforces ownership and delivers the generated PPTX', { skip: !renderToolsAvailable }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-service-'));
   const p = plan([slide('opening', 'cover'), slide('middle', 'editorial'), slide('decision', 'closing')]);
+  let injectFailure = false;
   const model = { complete: async messages => {
+    if (injectFailure) throw new Error('injected revision failure');
     const system = messages[0].content;
     const user = messages[1].content;
     if (system.includes('independent presentation')) return { content: '{"issues":[]}', receipt: { model: 'test' } };
@@ -778,9 +804,12 @@ test('Studio job service enforces ownership and delivers the generated PPTX', { 
     const savedSource = JSON.parse(fs.readFileSync(path.join(root, id, 'project.json'), 'utf8')).sources[0];
     assert.equal(savedSource.name, 'brief.md');
     assert.ok(fs.readFileSync(path.join(root, id, savedSource.file)).equals(sourceBytes));
+    assert.equal(status.availableVersion, 1);
+    assert.equal(status.versions[0].files.pptx, `/jobs/${id}/files/pptx?version=1`);
     const pptx = await fetch(`${base}${status.files.pptx}`, { headers });
     assert.equal(pptx.status, 200);
-    assert.ok((await pptx.arrayBuffer()).byteLength > 10000);
+    const firstBytes = Buffer.from(await pptx.arrayBuffer());
+    assert.ok(firstBytes.byteLength > 10000);
     assert.equal((await fetch(`${base}${status.files.pptx}`, { headers: { ...headers, 'x-studio-user-id': 'other' } })).status, 404);
     const revision = await fetch(`${base}/jobs/${id}/revise`, { method: 'POST', headers, body: JSON.stringify({ request: 'Clarify the decision' }) });
     assert.equal(revision.status, 202);
@@ -792,6 +821,26 @@ test('Studio job service enforces ownership and delivers the generated PPTX', { 
     }
     assert.equal(status.status, 'accepted');
     assert.equal(status.version, 2);
+    assert.equal(status.availableVersion, 2);
+    assert.equal(status.versions.length, 2);
+    const secondBytes = Buffer.from(await (await fetch(`${base}${status.files.pptx}`, { headers })).arrayBuffer());
+    assert.notDeepEqual(secondBytes, firstBytes);
+    assert.deepEqual(Buffer.from(await (await fetch(`${base}${status.versions[0].files.pptx}`, { headers })).arrayBuffer()), firstBytes);
+    assert.equal((await fetch(`${base}/jobs/${id}/files/pptx?version=bad`, { headers })).status, 400);
+    injectFailure = true;
+    const failedRevision = await fetch(`${base}/jobs/${id}/revise`, { method: 'POST', headers, body: JSON.stringify({ request: 'Fail this revision' }) });
+    assert.equal(failedRevision.status, 202);
+    for (let i = 0; i < 80; i++) {
+      status = await (await fetch(`${base}/jobs/${id}`, { headers })).json();
+      if (status.version === 3 && status.status === 'failed') break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(status.status, 'failed');
+    assert.equal(status.availableVersion, 2);
+    assert.equal(status.versions.length, 3);
+    assert.equal(status.versions[2].files, null);
+    assert.deepEqual(Buffer.from(await (await fetch(`${base}${status.versions[0].files.pptx}`, { headers })).arrayBuffer()), firstBytes);
+    assert.equal((await fetch(`${base}/jobs/${id}/files/pptx`, { headers })).status, 404);
   } finally {
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(root, { recursive: true, force: true });
