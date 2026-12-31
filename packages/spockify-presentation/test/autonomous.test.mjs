@@ -37,6 +37,36 @@ test('literal model math escapes remain data for outline validation', () => {
   assert.equal(parseModelJson(String.raw`{"message":"\(T^2 \propto a^3\)"}`).message, String.raw`\(T^2 \propto a^3\)`);
 });
 
+test('slide detail accepts an exact requested slide from a wrapped multi-slide response', async () => {
+  const outline = plan([slide('opening', 'cover'), slide('middle', 'editorial'), slide('decision', 'closing')]);
+  const model = { complete: async messages => {
+    const response = messages[0].content.includes('content editor for one slide')
+      ? { slides: outline.slides.map(item => ({ id: item.id, points: item.points, notes: item.notes, sources: item.sources })) }
+      : outline;
+    return { content: JSON.stringify(response), receipt: { provider: 'test-double', model: 'wrapped-response' } };
+  } };
+  const result = await planPresentation(model, 'Create a three-slide briefing about a fictional decision flow.');
+  assert.equal(result.plan.slides.length, 3);
+  assert.equal(result.plan.slides[1].notes, outline.slides[1].notes);
+});
+
+test('risk detail preserves model table cells from common structured responses', async () => {
+  const outline = plan([slide('opening', 'cover'), slide('risk', 'risk'), slide('decision', 'closing')]);
+  for (const fields of [{ table: { header: ['Risk', 'Response'], rows: [['Delay', 'Stage rollout']] } },
+    { table: [['Risk', 'Response'], ['Delay', 'Stage rollout']] },
+    { riskTable: [{ risk: 'Delay', mitigation: 'Stage rollout' }] }]) {
+    const model = { complete: async messages => {
+      const item = JSON.parse(messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/)?.[1] ?? '{}');
+      const response = messages[0].content.includes('content editor for one slide')
+        ? { points: [], notes: 'Explain the risk and response.', sources: [], ...(item.id === 'risk' ? fields : {}) }
+        : outline;
+      return { content: JSON.stringify(response), receipt: { provider: 'test-double', model: 'structured-table' } };
+    } };
+    const result = await planPresentation(model, 'Create a three-slide briefing about a fictional pilot.');
+    assert.deepEqual(result.plan.slides[1].table, [['Risk', fields.riskTable ? 'Mitigation' : 'Response'], ['Delay', 'Stage rollout']]);
+  }
+});
+
 test('a citation label can wrap only a supplied source URL', () => {
   const brief = 'Supplied NASA NSSDC [Planetary Fact Sheet, metric](https://nssdc.gsfc.nasa.gov/planetary/factsheet/), checked on 31 December 2026.';
   assert.equal(sourceIsGrounded('NASA Planetary Fact Sheet (https://nssdc.gsfc.nasa.gov/planetary/factsheet/)', brief), true);

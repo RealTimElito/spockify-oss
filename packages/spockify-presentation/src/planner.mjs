@@ -257,6 +257,21 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
       try {
         detail = parseModelJson(response.content);
         if (detail.slide && typeof detail.slide === 'object') detail = detail.slide;
+        if (Array.isArray(detail.slides)) {
+          const matches = detail.slides.filter(item => item && typeof item === 'object' && slug(item.id) === slide.id);
+          if (matches.length !== 1) throw new Error(`Slide detail response needs exactly one entry for ${slide.id}`);
+          detail = matches[0];
+        }
+        if (['table', 'risk'].includes(slide.layout)) {
+          if (!detail.table && Array.isArray(detail.riskTable))
+            detail.table = [['Risk', 'Mitigation'], ...detail.riskTable.map(row => [row.risk, row.mitigation])];
+          if (detail.table && !Array.isArray(detail.table)) {
+            if (!Array.isArray(detail.table.header) || !Array.isArray(detail.table.rows))
+              throw new Error(`Slide ${slide.id} table needs a header and rows`);
+            detail.table = [detail.table.header, ...detail.table.rows];
+          }
+        }
+        delete detail.riskTable;
         const proposedImage = detail.visualPrompt ? detail : detail.illustration;
         if (typeof proposedImage?.visualPrompt === 'string' && proposedImage.visualPrompt.trim())
           imageCandidate = { visualPrompt: proposedImage.visualPrompt.trim(), visualKind: proposedImage.visualKind };
