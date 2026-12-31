@@ -27,6 +27,17 @@ const decodeSources = payload => {
     return { name: source.name, bytes };
   });
 };
+const decodeCoverImage = payload => {
+  if (payload.coverImage === undefined || payload.coverImage === null) return undefined;
+  const image = payload.coverImage;
+  if (!image || typeof image.name !== 'string' || image.name.length > 200 ||
+    !/\.(?:png|jpe?g)$/i.test(image.name) || typeof image.dataBase64 !== 'string' ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(image.dataBase64))
+    throw new Error('Studio cover image must be a named PNG or JPEG with valid base64 data');
+  const bytes = Buffer.from(image.dataBase64, 'base64');
+  if (!bytes.length || bytes.length > 5_000_000) throw new Error('Studio cover image exceeds the 5 MB limit');
+  return { name: image.name, bytes };
+};
 
 export function createStudioServer({ dataDir, token, model, visionModel, imageModel, visionQualified = false } = {}) {
   if (!dataDir || !token || !model || !visionModel) throw new Error('Studio service needs dataDir, token, model and visionModel');
@@ -72,6 +83,8 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       if (typeof payload.brief !== 'string' || payload.brief.trim().length < 20 || payload.brief.length > 20000) return json(response, 400, { error: 'Brief must contain 20–20000 characters' });
       let sourceFiles;
       try { sourceFiles = decodeSources(payload); } catch (error) { return json(response, 400, { error: error.message }); }
+      let coverImageFile;
+      try { coverImageFile = decodeCoverImage(payload); } catch (error) { return json(response, 400, { error: error.message }); }
       const id = crypto.randomUUID();
       const dir = projectPath(id);
       fs.mkdirSync(dir, { recursive: false, mode: 0o700 });
@@ -79,7 +92,7 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       activeId = id;
       activeTargetVersion = 1;
       json(response, 202, { id, status: 'queued', version: 1 });
-      runStudio({ brief: payload.brief, projectDir: dir, sourceFiles, model, visionModel, imageModel, visionQualified })
+      runStudio({ brief: payload.brief, projectDir: dir, sourceFiles, coverImageFile, model, visionModel, imageModel, visionQualified })
         .catch(error => { startupErrors.set(id, { version: 1, reason: error.message }); })
         .finally(() => { activeId = null; activeTargetVersion = null; });
       return;
@@ -95,6 +108,8 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       if (typeof payload.request !== 'string' || payload.request.trim().length < 3 || payload.request.length > 20000) return json(response, 400, { error: 'Revision request must contain 3–20000 characters' });
       let sourceFiles;
       try { sourceFiles = decodeSources(payload); } catch (error) { return json(response, 400, { error: error.message }); }
+      let coverImageFile;
+      try { coverImageFile = decodeCoverImage(payload); } catch (error) { return json(response, 400, { error: error.message }); }
       const projectFile = path.join(dir, 'project.json');
       if (!fs.existsSync(projectFile)) return json(response, 409, { error: 'Studio project has not started' });
       const project = readJson(projectFile);
@@ -102,7 +117,7 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       activeTargetVersion = project.versions.length + 1;
       startupErrors.delete(revisionMatch[1]);
       json(response, 202, { id: revisionMatch[1], status: 'queued', version: activeTargetVersion });
-      runStudio({ brief: project.brief, projectDir: dir, revision: payload.request, sourceFiles, model, visionModel, imageModel, visionQualified })
+      runStudio({ brief: project.brief, projectDir: dir, revision: payload.request, sourceFiles, coverImageFile, model, visionModel, imageModel, visionQualified })
         .catch(error => { startupErrors.set(revisionMatch[1], { version: activeTargetVersion, reason: error.message }); })
         .finally(() => { activeId = null; activeTargetVersion = null; });
       return;

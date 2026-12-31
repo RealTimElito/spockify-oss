@@ -37,21 +37,23 @@ async def forward(method: str, route: str, user_id: str, payload: dict | None = 
 class CreateBody(BaseModel):
     brief: str
     sources: list[dict] = Field(default_factory=list)
+    coverImage: dict | None = None
 
 
 class ReviseBody(BaseModel):
     request: str
     sources: list[dict] = Field(default_factory=list)
+    coverImage: dict | None = None
 
 
 @router.post('/jobs')
 async def create_job(body: CreateBody, user=Depends(get_verified_user)):
-    return await forward('POST', '/jobs', user.id, {'brief': body.brief, 'sources': body.sources})
+    return await forward('POST', '/jobs', user.id, {'brief': body.brief, 'sources': body.sources, 'coverImage': body.coverImage})
 
 
 @router.post('/jobs/{job_id}/revise')
 async def revise_job(job_id: str, body: ReviseBody, user=Depends(get_verified_user)):
-    return await forward('POST', f'/jobs/{job_id}/revise', user.id, {'request': body.request, 'sources': body.sources})
+    return await forward('POST', f'/jobs/{job_id}/revise', user.id, {'request': body.request, 'sources': body.sources, 'coverImage': body.coverImage})
 
 
 @router.get('/jobs/{job_id}')

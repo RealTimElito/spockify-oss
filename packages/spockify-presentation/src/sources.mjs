@@ -7,6 +7,37 @@ const extensions = new Set(['.txt', '.md', '.csv', '.pdf']);
 const maxBytes = 5_000_000;
 const maxText = 60_000;
 
+export function ingestCoverImage(projectDir, file) {
+  const uploaded = file && typeof file === 'object' && typeof file.name === 'string' && Buffer.isBuffer(file.bytes);
+  if (typeof file !== 'string' && !uploaded) throw new Error('Studio cover image must be a file path or uploaded image');
+  const absolute = uploaded ? null : fs.realpathSync(file);
+  const name = path.basename(uploaded ? file.name : absolute);
+  const extension = path.extname(name).toLowerCase();
+  const bytes = uploaded ? file.bytes : fs.readFileSync(absolute);
+  if (!['.png', '.jpg', '.jpeg'].includes(extension) || bytes.length < 1 || bytes.length > maxBytes ||
+    (!uploaded && !fs.statSync(absolute).isFile())) throw new Error('Studio cover image must be a PNG or JPEG of at most 5 MB');
+  const png = extension === '.png' && bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+  const jpeg = ['.jpg', '.jpeg'].includes(extension) && bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'));
+  if (!png && !jpeg) throw new Error('Studio cover image extension does not match PNG or JPEG bytes');
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const inputDir = path.join(projectDir, 'inputs');
+  fs.mkdirSync(inputDir, { recursive: true, mode: 0o700 });
+  const copy = path.join(inputDir, `${sha256}.original${extension}`);
+  const created = !fs.existsSync(copy);
+  if (created) fs.writeFileSync(copy, bytes, { flag: 'wx', mode: 0o600 });
+  else if (!fs.readFileSync(copy).equals(bytes)) throw new Error('Studio cover image hash collision');
+  try {
+    const [format, width, height] = execFileSync('magick', ['identify', '-ping', '-format', '%m %w %h', copy],
+      { encoding: 'utf8', timeout: 10000, maxBuffer: 1024 }).trim().split(/\s+/);
+    if (format !== (png ? 'PNG' : 'JPEG') || ![width, height].every(value => Number.isSafeInteger(Number(value)) && Number(value) >= 64 && Number(value) <= 8192))
+      throw new Error('Image must have valid dimensions from 64 to 8192 pixels');
+    return { name, sha256, bytes: bytes.length, file: path.relative(projectDir, copy), width: Number(width), height: Number(height) };
+  } catch (error) {
+    if (created) fs.rmSync(copy, { force: true });
+    throw new Error(`Studio could not inspect cover image ${name}: ${error.message}`);
+  }
+}
+
 export function ingestSources(projectDir, files, existing = []) {
   if (!Array.isArray(files) || files.length > 5 || existing.length + files.length > 12) throw new Error('Studio accepts at most five new and twelve total source files');
   const sources = [...existing];

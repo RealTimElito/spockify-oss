@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -11,7 +12,7 @@ import { StudioImageClient, parseModelJson } from '../src/model.mjs';
 import { audienceCopyIssues, deterministicReview, editorialReview } from '../src/review.mjs';
 import { runStudio } from '../src/workflow.mjs';
 import { createStudioServer } from '../src/server.mjs';
-import { ingestSources, sourceBrief } from '../src/sources.mjs';
+import { ingestSources, ingestCoverImage, sourceBrief } from '../src/sources.mjs';
 
 const slide = (id, layout, extra = {}) => ({ id, title: `${id} headline`, message: `${id} explains a decision`, layout,
   points: ['First implication', 'Second implication'], notes: `Explain ${id} with context.`, sources: [], ...extra });
@@ -30,6 +31,21 @@ test('supplied source is retained, grounded and verified before revision', () =>
     assert.equal(ingestSources(root, [sourceFile], sources).length, 1);
     fs.writeFileSync(path.join(root, sources[0].file), 'Changed after import');
     assert.throws(() => sourceBrief(root, 'Explain the harbor trial.', sources), /source changed/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('supplied cover image rejects mislabeled bytes and records its original hash', { skip: !magickAvailable }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-cover-input-'));
+  try {
+    assert.throws(() => ingestCoverImage(root, { name: 'fake.png', bytes: Buffer.from('not a PNG') }), /extension does not match/);
+    const file = path.join(root, 'photo.png');
+    assert.equal(spawnSync('magick', ['-size', '160x120', 'xc:teal', file]).status, 0);
+    const input = fs.readFileSync(file);
+    const saved = ingestCoverImage(root, file);
+    assert.equal(saved.width, 160);
+    assert.equal(saved.height, 120);
+    assert.equal(saved.sha256, crypto.createHash('sha256').update(input).digest('hex'));
+    assert.ok(fs.readFileSync(path.join(root, saved.file)).equals(input));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -818,8 +834,13 @@ test('Studio job service enforces ownership and delivers the generated PPTX', { 
     const headers = { 'x-studio-token': 'test-service-token', 'x-studio-user-id': 'owner', 'content-type': 'application/json' };
     const invalid = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.', sources: [{ name: 'brief.md', dataBase64: 'invalid!' }] }) });
     assert.equal(invalid.status, 400);
+    const invalidImage = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.', coverImage: { name: 'cover.png', dataBase64: 'invalid!' } }) });
+    assert.equal(invalidImage.status, 400);
     const sourceBytes = Buffer.from('The attached source describes a bounded fictional decision.\n');
-    const created = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.', sources: [{ name: 'brief.md', dataBase64: sourceBytes.toString('base64') }] }) });
+    const coverFile = path.join(root, 'supplied-cover.png');
+    assert.equal(spawnSync('magick', ['-size', '160x120', 'xc:teal', coverFile]).status, 0);
+    const coverBytes = fs.readFileSync(coverFile);
+    const created = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.', sources: [{ name: 'brief.md', dataBase64: sourceBytes.toString('base64') }], coverImage: { name: 'supplied-cover.png', dataBase64: coverBytes.toString('base64') } }) });
     assert.equal(created.status, 202);
     const { id } = await created.json();
     assert.equal((await fetch(`${base}/jobs/${id}`, { headers: { ...headers, 'x-studio-user-id': 'other' } })).status, 404);
@@ -834,6 +855,10 @@ test('Studio job service enforces ownership and delivers the generated PPTX', { 
     const savedSource = JSON.parse(fs.readFileSync(path.join(root, id, 'project.json'), 'utf8')).sources[0];
     assert.equal(savedSource.name, 'brief.md');
     assert.ok(fs.readFileSync(path.join(root, id, savedSource.file)).equals(sourceBytes));
+    const savedImage = JSON.parse(fs.readFileSync(path.join(root, id, 'project.json'), 'utf8')).coverImage;
+    assert.equal(savedImage.name, 'supplied-cover.png');
+    assert.ok(fs.readFileSync(path.join(root, id, savedImage.file)).equals(coverBytes));
+    assert.ok(JSON.parse(fs.readFileSync(path.join(root, id, 'versions/0001/image-receipts.json'), 'utf8')).some(item => item.sourceType === 'user-supplied'));
     assert.equal(status.availableVersion, 1);
     assert.equal(status.versions[0].files.pptx, `/jobs/${id}/files/pptx?version=1`);
     const pptx = await fetch(`${base}${status.files.pptx}`, { headers });

@@ -318,34 +318,45 @@ async def _studio_wait(job_id: str, user_id: str, target_version: int, event_emi
     return json.dumps({'job_id': job_id, 'status': 'running', 'message': 'Studio continues in the background. Ask for the presentation status using this project ID.'})
 
 
-async def _studio_attached_sources(metadata: dict | None, user_id: str) -> list[dict]:
-    """Copy only the current user's attached document bytes into the Studio request."""
+async def _studio_attached_inputs(metadata: dict | None, user_id: str) -> tuple[list[dict], dict | None]:
+    """Copy the current user's attached documents and one cover image into Studio."""
     from open_webui.models.files import Files
     from open_webui.storage.provider import Storage
 
     attached = [item for item in ((metadata or {}).get('files') or [])
-                if isinstance(item, dict) and item.get('type', 'file') == 'file' and item.get('id')]
-    if len(attached) > 5:
-        raise ValueError('Studio accepts at most five attached source documents')
+                if isinstance(item, dict) and item.get('type', 'file') in ('file', 'image') and item.get('id')]
+    if len(attached) > 6:
+        raise ValueError('Studio accepts at most five documents and one cover image')
     sources = []
+    cover_image = None
     total = 0
     for item in attached:
         file = await Files.get_file_by_id_and_user_id(str(item['id']), user_id)
         if not file:
             raise ValueError('An attached Studio source is unavailable to this user')
         name = os.path.basename(file.filename or '')
-        if not name.lower().endswith(('.txt', '.md', '.csv', '.pdf')):
+        is_image = name.lower().endswith(('.png', '.jpg', '.jpeg'))
+        if not is_image and not name.lower().endswith(('.txt', '.md', '.csv', '.pdf')):
             continue
+        if is_image and cover_image is not None:
+            raise ValueError('Studio accepts one attached cover image per request')
         if not file.path:
             raise ValueError(f'Original bytes are unavailable for attached source {name}')
         file_path = await asyncio.to_thread(Storage.get_file, file.path)
         size = os.path.getsize(file_path)
-        total += size
+        if not is_image:
+            total += size
         if size < 1 or size > 5_000_000 or total > 6_000_000:
             raise ValueError('Studio source exceeds the 5 MB per file or 6 MB request limit')
         with open(file_path, 'rb') as stream:
-            sources.append({'name': name, 'dataBase64': base64.b64encode(stream.read()).decode('ascii')})
-    return sources
+            copied = {'name': name, 'dataBase64': base64.b64encode(stream.read()).decode('ascii')}
+            if is_image:
+                cover_image = copied
+            else:
+                sources.append(copied)
+    if len(sources) > 5:
+        raise ValueError('Studio accepts at most five attached source documents')
+    return sources, cover_image
 
 
 async def create_presentation(
@@ -363,8 +374,8 @@ async def create_presentation(
     if not user_id:
         return json.dumps({'error': 'Authenticated user context is required'})
     try:
-        sources = await _studio_attached_sources(__metadata__, user_id)
-        created = await _studio_forward('POST', '/jobs', user_id, {'brief': brief, 'sources': sources})
+        sources, cover_image = await _studio_attached_inputs(__metadata__, user_id)
+        created = await _studio_forward('POST', '/jobs', user_id, {'brief': brief, 'sources': sources, 'coverImage': cover_image})
         return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
     except Exception as error:
         log.warning('Studio create failed: %s', error)
@@ -388,8 +399,8 @@ async def revise_presentation(
     if not user_id:
         return json.dumps({'error': 'Authenticated user context is required'})
     try:
-        sources = await _studio_attached_sources(__metadata__, user_id)
-        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': request, 'sources': sources})
+        sources, cover_image = await _studio_attached_inputs(__metadata__, user_id)
+        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': request, 'sources': sources, 'coverImage': cover_image})
         return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
     except Exception as error:
         log.warning('Studio revision failed: %s', error)

@@ -38,6 +38,7 @@ async function main() {
       resume: command === 'retry',
       rebuild: command === 'rebuild',
       sourceFiles,
+      coverImageFile: options['cover-image'],
       model, visionModel, imageModel,
       onProgress: (stage, detail) => process.stderr.write(`[Studio] ${stage}${detail ? ` ${JSON.stringify(detail)}` : ''}\n`),
     });

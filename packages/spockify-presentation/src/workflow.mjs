@@ -7,7 +7,7 @@ import { buildPresentation } from './render.mjs';
 import { inspectPptx, renderPreview, writeManifest } from './qa.mjs';
 import { deterministicReview, editorialReview, visualReview } from './review.mjs';
 import { briefRequestsImage, imageRequestForSlide } from './image-direction.mjs';
-import { ingestSources, sourceBrief } from './sources.mjs';
+import { ingestSources, ingestCoverImage, sourceBrief } from './sources.mjs';
 
 const writeJson = (file, value) => {
   fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
@@ -17,7 +17,7 @@ const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const now = () => new Date().toISOString();
 const fatal = issues => issues.filter(issue => ['critical', 'major'].includes(issue.severity));
 
-export async function runStudio({ brief, projectDir, model, visionModel, imageModel, visionQualified = false, revision, resume = false, rebuild = false, sourceFiles = [], maxCorrections = 1, onProgress = () => {} }) {
+export async function runStudio({ brief, projectDir, model, visionModel, imageModel, visionQualified = false, revision, resume = false, rebuild = false, sourceFiles = [], coverImageFile, maxCorrections = 1, onProgress = () => {} }) {
   if (typeof brief !== 'string' || brief.trim().length < 20) throw new Error('Studio needs an ordinary presentation brief of at least 20 characters');
   if (!model || !visionModel) throw new Error('Studio needs planning and vision-capable review models');
   const root = path.resolve(projectDir);
@@ -46,6 +46,7 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
   try {
     stage('understanding-brief');
     old.sources = ingestSources(root, sourceFiles, old.sources ?? []);
+    if (coverImageFile) old.coverImage = ingestCoverImage(root, coverImageFile);
     writeJson(projectFile, old);
     const groundedBrief = sourceBrief(root, old.brief, old.sources);
     const priorVersion = (effectiveRevision || resume || rebuild) ? old.versions.slice(0, -1).reverse().find(item => fs.existsSync(path.join(item.directory, 'plan.json'))) : null;
@@ -69,6 +70,13 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         checkpoint: resume && !effectiveRevision ? checkpoint : undefined,
         onCheckpoint: progress => writeJson(path.join(versionDir, 'planning-progress.json'), progress) });
     let plan = validatePlan(planned.plan);
+    const removingCoverImage = effectiveRevision && !coverImageFile && /(?:\b(?:remove|delete|replace|swap)\b|ta bort|byt ut|ersätt)[^.!?\n]{0,80}\b(?:image|photo|illustration|cover|bild(?:en|er)?|foto(?:t)?|omslag(?:et)?)\b/i.test(effectiveRevision);
+    const coverSlot = old.coverImage && !removingCoverImage ? plan.slides.find(slide => ['cover', 'photo', 'editorial'].includes(slide.layout)) : null;
+    const suppliedCoverPrompt = old.coverImage ? `User-supplied cover image: ${old.coverImage.name}` : null;
+    if (removingCoverImage) for (const slide of plan.slides) if (slide.visualPrompt === suppliedCoverPrompt) { delete slide.visualPrompt; delete slide.visualKind; }
+    if (coverSlot) { coverSlot.visualPrompt = suppliedCoverPrompt; delete coverSlot.visualKind; }
+    const suppliedImageOmitted = Boolean(old.coverImage && !removingCoverImage && !coverSlot);
+    if (suppliedImageOmitted) state.limitations.push({ stage: 'designing-presentation', reason: 'No cover, photo or editorial layout could place the supplied cover image' });
     const requestedVisual = briefRequestsImage(old.brief);
     const inference = [{ stage: 'planning-narrative', ...planned.receipt }];
     writeJson(path.join(versionDir, 'plan.json'), plan);
@@ -94,6 +102,22 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         const requestKey = JSON.stringify(request);
         if (assetRequests[slide.id] === requestKey && assetMap[slide.id]) continue;
         delete assetMap[slide.id];
+        if (coverSlot?.id === slide.id && slide.visualPrompt === suppliedCoverPrompt) {
+          const inputsDir = fs.realpathSync(path.join(root, 'inputs'));
+          const original = fs.realpathSync(path.resolve(root, old.coverImage.file));
+          if (!original.startsWith(`${inputsDir}${path.sep}`) ||
+            crypto.createHash('sha256').update(fs.readFileSync(original)).digest('hex') !== old.coverImage.sha256)
+            throw new Error('Studio supplied cover image changed after import');
+          const relative = path.join('assets', `${slide.id}${path.extname(old.coverImage.file)}`);
+          const file = path.join(versionDir, relative);
+          fs.copyFileSync(original, file);
+          assetMap[slide.id] = relative;
+          assetRequests[slide.id] = requestKey;
+          imageReceipts.push({ sourceType: 'user-supplied', name: old.coverImage.name, slideId: slide.id,
+            sha256: old.coverImage.sha256, width: old.coverImage.width, height: old.coverImage.height,
+            outputFile: file, originalFile: old.coverImage.file });
+          continue;
+        }
         const file = path.join(assetDir, `${slide.id}.png`);
         const priorSlide = previous?.slides.find(item => item.id === slide.id);
         const priorFile = priorDir ? path.join(priorDir, 'assets', `${slide.id}.png`) : null;
@@ -182,8 +206,11 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       const manifest = writeManifest(passDir, path.join(passDir, 'specification.json'), pptxFile, preview, checks, null,
         [...new Set(spec.slides.flatMap(slide => slide.objects.filter(object => object.kind === 'image').map(object => path.join(passDir, object.asset))))]);
       const requestedVisualOmitted = requestedVisual && !plan.slides.some(slide => slide.visualPrompt);
+      const coverMissing = suppliedImageOmitted || Boolean(coverSlot && !spec.slides.some(slide => slide.id === coverSlot.id && slide.objects.some(object => object.kind === 'image')));
+      if (coverMissing && !state.limitations.some(item => item.stage === 'designing-presentation' && /supplied cover image/.test(item.reason)))
+        state.limitations.push({ stage: 'designing-presentation', reason: 'The supplied cover image could not be placed in the final slide layout' });
       final = { pass: pass + 1, pptxFile, pdfFile: preview.pdfFile, slideImages: preview.pngFiles, checks, manifest: path.join(passDir, 'manifest.json'), manifestFiles: manifest.files.length,
-        issues, visualReviewed: !visual.unavailable, visionQualified, missingAssets, requestedVisualOmitted };
+        issues, visualReviewed: !visual.unavailable, visionQualified, missingAssets, requestedVisualOmitted, suppliedImageOmitted: coverMissing };
       writeJson(path.join(passDir, 'acceptance.json'), { ...final, accepted: fatal(issues).length === 0 && !visual.unavailable && visionQualified && missingAssets.length === 0 && !requestedVisualOmitted });
       if (!fatal(actionableIssues).length) break;
       if (pass === maxCorrections) break;
@@ -204,11 +231,16 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         break;
       }
       plan = corrected.plan;
+      const correctedCover = coverSlot && plan.slides.find(slide => slide.id === coverSlot.id);
+      if (correctedCover && ['cover', 'photo', 'editorial'].includes(correctedCover.layout)) {
+        correctedCover.visualPrompt = suppliedCoverPrompt;
+        delete correctedCover.visualKind;
+      }
       writeJson(path.join(versionDir, 'plan.json'), plan);
     }
     writeJson(path.join(versionDir, 'inference-receipts.json'), inference);
     if (final.requestedVisualOmitted) state.limitations.push({ stage: 'designing-presentation', reason: 'Brief requested an illustration or photo, but the model plan omitted a visual prompt' });
-    state.status = fatal(final.issues).length || !final.visualReviewed || !final.visionQualified || final.missingAssets.length || final.requestedVisualOmitted ? 'partial' : 'accepted';
+    state.status = fatal(final.issues).length || !final.visualReviewed || !final.visionQualified || final.missingAssets.length || final.requestedVisualOmitted || final.suppliedImageOmitted ? 'partial' : 'accepted';
     state.accepted = state.status === 'accepted';
     state.final = final;
     state.finishedAt = now();

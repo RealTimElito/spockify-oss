@@ -63,6 +63,7 @@ Usage:
   spockify studio create "brief"  Generate editable PPTX + PDF in a saved project
   spockify studio create "brief" --output <project-dir>  Choose the project directory
   spockify studio create "brief" --source-file FILE  Include TXT, MD, CSV or text PDF
+  spockify studio create "brief" --cover-image FILE  Use a supplied PNG/JPEG on the cover
   spockify studio revise <project-dir> "request"  Revise a saved Studio project
   spockify studio retry <project-dir>  Retry a failed Studio generation as a new version
   spockify studio rebuild <project-dir>  Rebuild saved plan with current Studio renderer
@@ -256,6 +257,7 @@ async function main(): Promise<void> {
     if (hasMissingSource) throw new Error('--source-file requires a file path');
     const sourceFiles = rawStudioArgs.flatMap((arg, index, argv) => arg === '--source-file' ? [argv[index + 1]!] : []);
     for (const file of sourceFiles) args.push('--source-file', file);
+    if (typeof flags['cover-image'] === 'string') args.push('--cover-image', flags['cover-image']);
     process.stderr.write(`[Studio] project ${projectDir}\n`);
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, [script, ...args], { stdio: 'inherit', env: { ...process.env, ...(apiKey ? { SPOCKIFY_API_KEY: apiKey } : {}) } });
