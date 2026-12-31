@@ -69,8 +69,13 @@ export const revisionMatches = (previousPlan, revision) => {
   const words = value => new Set((String(value).toLocaleLowerCase().match(/\p{L}{6,}/gu) ?? []).filter(word => !stop.has(word)));
   const requestWords = words(revision);
   const slideWords = previousPlan.slides.map(slide => words([slide.title, slide.message, ...(slide.points ?? []), slide.notes, ...(slide.table ?? []).flat()].join(' ')));
-  return previousPlan.slides.filter((slide, index) => [...requestWords].some(word => slideWords[index].has(word)
+  const matched = previousPlan.slides.filter((slide, index) => [...requestWords].some(word => slideWords[index].has(word)
     && slideWords.filter(items => items.has(word)).length <= Math.max(1, Math.floor(previousPlan.slides.length / 2)))).map(slide => slide.id);
+  if (/(?:\b(?:make|rewrite|shorten|clarify|strengthen|improve|change|update)\b|förkorta|ändra|skriv om)[^.!?\n]{0,90}\b(?:recommendation|conclusion|closing|rekommendation(?:en)?|slutsats(?:en)?|avslutning(?:en)?)\b/i.test(revision)) {
+    const closing = previousPlan.slides.findLast(slide => slide.layout === 'closing');
+    if (closing && !matched.includes(closing.id)) matched.push(closing.id);
+  }
+  return matched;
 };
 const unchangedTargetedClaim = (original, candidate, revision) => {
   const phrase = revision.match(/claims? containing ([^.]+)\./i)?.[1];
@@ -357,6 +362,8 @@ async function reviseIncrementally(model, brief, previousPlan, revision, onCall,
     for (let attempt = 0; attempt < 3; attempt++) {
       const retryInstruction = /invalid JSON/i.test(errorText)
         ? `The last response was not one parseable JSON object. Return exactly one complete JSON object for slide ${id}; do not include another slide, an array, markdown or commentary.`
+        : /Closing recommendation was not shortened/i.test(errorText)
+          ? `The closing message is still too long. Rewrite only its audience-facing message to at most ${Math.max(20, original.message.length - 15)} characters. Keep the requested privacy review and stop condition in the points and notes if they do not fit in the message. Do not copy the previous message.`
         : /unsupported number|source|citation|guarantee/i.test(errorText)
           ? 'Remove unsupported quantities, sources and absolute guarantees entirely; use only the original brief for factual content.'
           : /message must contain/i.test(errorText)
@@ -382,6 +389,10 @@ async function reviseIncrementally(model, brief, previousPlan, revision, onCall,
         if (guarantee) throw new Error(`unsupported guarantee: ${String(guarantee).slice(0, 130)}`);
         const unchanged = unchangedTargetedClaim(original, candidate, revision);
         if (unchanged) throw new Error(`Revision left a targeted claim unchanged: ${unchanged.slice(0, 130)}. Rewrite or remove that claim in all slide text and notes.`);
+        if (original.layout === 'closing' && /(?:\b(?:shorten|concise|briefer|less text)\b|förkorta|kortare)/i.test(revision)
+          && /\b(?:recommendation|conclusion|closing|rekommendation(?:en)?|slutsats(?:en)?|avslutning(?:en)?)\b/i.test(revision)
+          && candidate.message.length >= original.message.length)
+          throw new Error('Closing recommendation was not shortened; make its audience-facing message more concise');
         const probe = [0, 1, 2].map(i => ({ ...candidate, id: `check-${i}` }));
         validatePlan({ ...previousPlan, slides: probe }, 3);
         slides[index] = candidate;

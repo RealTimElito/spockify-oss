@@ -125,8 +125,13 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
       w.points(comparison.rightPoints, 7.09, 2.82, 5.1, { size: 17, gap: comparison.rightPoints.length > 3 ? 0.76 : 1.0, limit: 4 });
       w.text('comparison-message', slide.message, 0.8, 6.05, 11.8, 0.58, 18, { bold: true });
     } else if (slide.layout === 'summary') {
-      w.text('summary-message', slide.message, 0.72, 1.75, 11.6, 1.12, 27, { bold: true });
-      w.points(slide.points, 0.78, 3.2, 11.5, { size: 21, gap: 0.73, limit: 4 });
+      const length = slide.message.length;
+      const long = length > 125;
+      const medium = length > 80 && !long;
+      w.text('summary-message', slide.message, 0.72, long ? 1.7 : 1.75, 11.6,
+        long ? 2.25 : medium ? 1.65 : 1.12, long ? 22 : medium ? 24 : 27, { bold: true });
+      w.points(slide.points, 0.78, long ? 4.18 : medium ? 3.65 : 3.2, 11.5,
+        { size: long ? 18 : medium ? 19 : 21, gap: long ? 0.58 : medium ? 0.65 : 0.73, limit: 4 });
     } else if (slide.layout === 'case-study') {
       w.rect('case-rule', 0.74, 1.78, 0.95, 0.065, theme.accent2);
       w.text('case-message', slide.message, 0.74, 2.2, 5.5, 2.35, 29, { bold: true });

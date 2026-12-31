@@ -129,6 +129,21 @@ test('cover omits an overlong purpose line instead of squeezing it into tiny typ
   assert.ok(spec.slides[0].objects.some(object => object.id.includes('message')));
 });
 
+test('long summary message receives space before four editable points', () => {
+  const p = validatePlan(plan([slide('opening', 'cover'), slide('analysis', 'summary', {
+    message: 'Approve a time-bounded internal pilot for digital intake of non-emergency maintenance requests, contingent on a privacy review and a clear stop condition if records cannot be reconciled.',
+    points: ['First condition', 'Second condition', 'Third condition', 'Fourth condition'],
+  }), slide('decision', 'closing')]));
+  const { spec } = compilePlan(p);
+  const objects = spec.slides[1].objects;
+  const message = objects.find(item => item.id.includes('summary-message'));
+  const points = objects.filter(item => item.id.includes('point-') && item.kind === 'text');
+  assert.equal(message.size, 22);
+  assert.equal(points.length, 4);
+  assert.ok(points[0].box.y > message.box.y + message.box.h);
+  assert.ok(points.at(-1).box.y + points.at(-1).box.h < 6.62);
+});
+
 test('image-led and case-study layouts retain native text and report missing imagery', () => {
   const p = validatePlan(plan([
     slide('opening', 'photo', { visualPrompt: 'Original photograph of a public library reading room' }),
@@ -687,6 +702,27 @@ test('revision targeting includes slides that contain uncommon requested terms',
   const p = plan([slide('opening', 'cover'), slide('analysis', 'summary', { points: ['Sunrise timing needs rotation data.'] }),
     slide('decision', 'closing', { points: ['Climate is beyond this source.'] })]);
   assert.deepEqual(revisionMatches(p, 'Correct the sunrise and climate claims in every affected slide.'), ['analysis', 'decision']);
+});
+
+test('a concise recommendation request reaches the closing slide and retries an unchanged message', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing', {
+    message: 'Approve the bounded internal pilot subject to a privacy review and stop if records cannot be reconciled.',
+  })]);
+  const revision = 'Make the recommendation more concise and replace the cover image.';
+  assert.ok(revisionMatches(p, revision).includes('decision'));
+  let closingAttempts = 0;
+  const model = { complete: async messages => {
+    if (messages[0].content.includes('revision editor')) return { content: '{"slideIds":["opening"]}', receipt: { model: 'test' } };
+    const id = messages[1].content.match(/Edit only slide ([^;\n]+)/)?.[1];
+    const original = p.slides.find(item => item.id === id);
+    if (id === 'decision') closingAttempts++;
+    if (id === 'decision' && closingAttempts > 1) assert.match(messages[1].content, /closing message is still too long.*at most/i);
+    return { content: JSON.stringify({ ...original, message: id === 'decision' && closingAttempts > 1
+      ? 'Approve the pilot after privacy review, with a clear stop condition.' : original.message }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(model, 'Create a fictional pilot decision briefing.', { previousPlan: p, revision });
+  assert.equal(closingAttempts, 2);
+  assert.equal(result.plan.slides[2].message, 'Approve the pilot after privacy review, with a clear stop condition.');
 });
 
 test('editorial review receives notes and sources and dismisses claims contradicted by saved slide data', async () => {
