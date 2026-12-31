@@ -21,6 +21,11 @@ const chartValuesGrounded = (slide, brief) => {
   const supplied = (brief.match(/\b\d+(?:[.,]\d+)?\b/g) ?? []).map(value => Number(value.replace(',', '.')));
   return slide.chart.values.every(value => supplied.some(input => Math.abs(input - value) <= Math.max(0.01, Math.abs(input) * 0.002)));
 };
+const prohibitedGuarantee = (slide, brief) => {
+  if (!/(?:do not invent|avoid|no)\b[^.!?\n]{0,100}\bguarantees?\b/i.test(brief)) return null;
+  return [slide.title, slide.message, ...(slide.points ?? []), slide.notes ?? ''].find(value =>
+    /\b(?:guarantee(?:s|d|ing)?|zero data loss|ensures? no data loss)\b/i.test(String(value))) ?? null;
+};
 const unqualifiedNumber = (slide, brief) => {
   const supplied = (brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '').match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
   for (const sentence of [slide.title, slide.message, ...(slide.points ?? []), slide.notes ?? '', ...Object.values(slide.comparison ?? {}).flat()].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
@@ -93,6 +98,8 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
     for (const slide of candidate.slides) {
       const unsupported = unqualifiedNumber(slide, brief);
       if (unsupported) throw new Error(`unsupported number in outline: ${unsupported}`);
+      const guarantee = prohibitedGuarantee(slide, brief);
+      if (guarantee) throw new Error(`unsupported guarantee in outline: ${String(guarantee).slice(0, 130)}`);
     }
     for (const key of ['title', 'audience', 'purpose', 'language', 'visualStyle', 'narrative']) text(candidate[key], `outline.${key}`, 1000);
     if (candidate.slides.length < 3 || candidate.slides.length > 30 || (count && candidate.slides.length !== count)) throw new Error(`Studio model outline has ${candidate.slides.length} slides; expected ${count ?? '3–30'}`);
@@ -106,7 +113,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
   const validCachedSlide = (candidate, outlineSlide) => {
     try {
       if (!candidate || ['id', 'title', 'message', 'layout'].some(key => candidate[key] !== outlineSlide[key])) return false;
-      if (candidate.sources?.some(source => !sourceIsGrounded(source, brief)) || !chartValuesGrounded(candidate, brief) || unqualifiedNumber(candidate, brief)) return false;
+      if (candidate.sources?.some(source => !sourceIsGrounded(source, brief)) || !chartValuesGrounded(candidate, brief) || unqualifiedNumber(candidate, brief) || prohibitedGuarantee(candidate, brief)) return false;
       if (['architecture', 'process', 'timeline', 'roadmap'].includes(candidate.layout) && !candidate.diagram?.nodes) return false;
       if (['table', 'risk'].includes(candidate.layout) && !candidate.table) return false;
       if (candidate.layout === 'chart' && !candidate.chart) return false;
@@ -114,7 +121,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
       return true;
     } catch { return false; }
   };
-  const outlineSystem = `You are a professional presentation strategist. Return only a compact JSON object with title, audience, purpose, language (en or sv), visualStyle, narrative, slides. The source brief calls for ${briefLanguage === 'sv' ? 'Swedish' : 'English'}: set language to exactly "${briefLanguage}" and write all audience-facing content in that language. Each slide needs id, title, message, layout. Exactly ${count ?? '6 to 10'} slides. The first is cover and last is closing. Choose layouts from: ${[...layouts].join(', ')}. Select each layout for the communication task, not by rotation. Write titles and messages as useful audience-facing claims, decisions or questions. Never say a diagram is editable, describe what a chart shows, mention speaker notes, or repeat the layout name as the takeaway. For Swedish, write natural Swedish in every audience-facing field. Avoid repeating a conclusion across slides. Do not include points, notes, chart data or sources yet. Do not make up factual statistics or guarantees.`;
+  const outlineSystem = `You are a professional presentation strategist. Return only a compact JSON object with title, audience, purpose, language (en or sv), visualStyle, narrative, slides. The source brief calls for ${briefLanguage === 'sv' ? 'Swedish' : 'English'}: set language to exactly "${briefLanguage}" and write all audience-facing content in that language. Each slide needs id, title, message, layout. Exactly ${count ?? '6 to 10'} slides. The first is cover and last is closing. Choose layouts from: ${[...layouts].join(', ')}. Select each layout for the communication task, not by rotation. Write titles and messages as useful audience-facing claims, decisions or questions. On architecture, process, timeline and roadmap slides, message must explain the consequence or decision, not list diagram stages with arrows; the diagram nodes will carry stage labels. Never say a diagram is editable, describe what a chart shows, mention speaker notes, or repeat the layout name as the takeaway. For Swedish, write natural Swedish in every audience-facing field. Avoid repeating a conclusion across slides. Do not include points, notes, chart data or sources yet. Do not make up factual statistics or guarantees.`;
   let outline;
   let reusedOutline = false;
   try { if (cached?.outline) { outline = validateOutline(structuredClone(cached.outline)); reusedOutline = true; } } catch { outline = null; }
@@ -156,6 +163,8 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
             : slide.layout === 'comparison' ? 'Include comparison with two real alternatives and their points.' : '';
       const guidance = detail?.error?.includes('unsupported number')
         ? `The previous response invented a numeric quantity. Remove all unsourced quantities, including from speaker notes. Use qualitative wording throughout. ${requiredForLayout} Do not copy the previous response.`
+        : detail?.error?.includes('unsupported guarantee')
+          ? `The previous response made a prohibited guarantee. Remove absolute claims such as zero data loss; describe the proposed mitigation and its limits. ${requiredForLayout}`
         : /invalid points/i.test(detail?.error ?? '')
           ? `The previous response used too many or overly long points. Return at most 6 concise distinct points, each under 220 characters. Put process stages in diagram.nodes instead of making a bullet for every stage. ${requiredForLayout}`
           : `Previous response was invalid: ${detail?.error}. Return only required JSON fields. Keep points to at most 6 concise items. ${requiredForLayout}`;
@@ -186,6 +195,8 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         if (!chartValuesGrounded(candidate, brief)) throw new Error(`Slide ${slide.id} chart contains numbers not supplied in the brief`);
         const unsupported = unqualifiedNumber(candidate, brief);
         if (unsupported) throw new Error(`Slide ${slide.id} contains unsupported number: ${unsupported}`);
+        const guarantee = prohibitedGuarantee(candidate, brief);
+        if (guarantee) throw new Error(`Slide ${slide.id} contains unsupported guarantee: ${String(guarantee).slice(0, 130)}`);
         validatePlan({ ...outline, slides: [slide, slide, candidate].map((s, i) => ({ ...s, id: `check-${i}`, layout: i === 2 ? s.layout : 'editorial', points: s.points ?? [], notes: s.notes ?? 'Speaker note pending.', sources: s.sources ?? [] })) });
         detail = candidate;
         break;
@@ -217,8 +228,8 @@ async function reviseIncrementally(model, brief, previousPlan, revision, onCall,
     const original = slides[index];
     let errorText = '';
     for (let attempt = 0; attempt < 3; attempt++) {
-      const response = await model.complete([{ role: 'system', content: `You are a professional presentation editor. Return only a complete JSON slide object with the SAME id. Preserve fields not affected by the revision, including source citations and editable diagram/table/chart data. visualPrompt is only for an image subject, never a layout edit; set visualPrompt:null to remove a bad one. When using an image, visualKind is photo, illustration or conceptual. Fields: id,title,message,layout,points,notes,sources and any relevant diagram/table/chart/comparison/visualPrompt/visualKind. A comparison layout must include comparison:{leftLabel,leftPoints,rightLabel,rightPoints} with two genuine alternatives. Do not invent facts, sources, timeline lengths or numerical targets. The original user brief governs factual content.` },
-        { role: 'user', content: `Original brief: ${brief}\nRevision request: ${revision}\nSlide to revise: ${JSON.stringify(original)}\nNeighboring slide titles: ${previousPlan.slides.map(s => s.title).join('; ')}${errorText ? `\nPrior response failed validation. ${/unsupported number|source|citation/i.test(errorText) ? 'Remove unsupported quantities and sources entirely; use only the original brief for factual content.' : errorText} Return a corrected complete slide.` : ''}` }], { maxTokens: 3500, temperature: 0.1 });
+      const response = await model.complete([{ role: 'system', content: `You are a professional presentation editor. Return only a complete JSON slide object with the SAME id. Preserve fields not affected by the revision, including source citations and editable diagram/table/chart data. On a diagram slide, its native nodes carry the stages; the message must convey a concise implication or decision, not narrate the sequence again. visualPrompt is only for an image subject, never a layout edit; set visualPrompt:null to remove a bad one. When using an image, visualKind is photo, illustration or conceptual. Fields: id,title,message,layout,points,notes,sources and any relevant diagram/table/chart/comparison/visualPrompt/visualKind. A comparison layout must include comparison:{leftLabel,leftPoints,rightLabel,rightPoints} with two genuine alternatives. Do not invent facts, sources, timeline lengths, guarantees or numerical targets. The original user brief governs factual content.` },
+        { role: 'user', content: `Original brief: ${brief}\nRevision request: ${revision}\nSlide to revise: ${JSON.stringify(original)}\nNeighboring slide titles: ${previousPlan.slides.map(s => s.title).join('; ')}${errorText ? `\nPrior response failed validation. ${/unsupported number|source|citation|guarantee/i.test(errorText) ? 'Remove unsupported quantities, sources and absolute guarantees entirely; use only the original brief for factual content.' : errorText} Return a corrected complete slide.` : ''}` }], { maxTokens: 3500, temperature: 0.1 });
       onCall?.({ stage: 'revision-slide', slideId: id, attempt: attempt + 1, content: response.content, receipt: response.receipt });
       receipts.push({ stage: 'revision-slide', slideId: id, ...response.receipt });
       try {
@@ -231,6 +242,8 @@ async function reviseIncrementally(model, brief, previousPlan, revision, onCall,
         if (!chartValuesGrounded(candidate, brief)) throw new Error('chart values absent from original brief');
         const unsupported = unqualifiedNumber(candidate, brief);
         if (unsupported) throw new Error(`unsupported number: ${unsupported}`);
+        const guarantee = prohibitedGuarantee(candidate, brief);
+        if (guarantee) throw new Error(`unsupported guarantee: ${String(guarantee).slice(0, 130)}`);
         const probe = [0, 1, 2].map(i => ({ ...candidate, id: `check-${i}` }));
         validatePlan({ ...previousPlan, slides: probe }, 3);
         slides[index] = candidate;

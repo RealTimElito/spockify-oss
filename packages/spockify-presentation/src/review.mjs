@@ -36,6 +36,8 @@ export function audienceCopyIssues(plan) {
   const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
   const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
   for (const slide of plan.slides) {
+    if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout) && (slide.message.match(/(?:→|->|⇒|➜)/g) ?? []).length >= 2)
+      issues.push({ slideId: slide.id, severity: 'major', problem: 'The slide message repeats diagram stages instead of stating an implication or decision', change: 'Keep stage labels in the native diagram; make the message a concise audience-facing takeaway grounded in the brief' });
     for (const [field, value] of [['title', slide.title], ['message', slide.message], ...slide.points.map((point, index) => [`point ${index + 1}`, point])]) {
       if (metaCopy.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} describes the presentation instead of the subject: ${value.slice(0, 130)}`, change: 'Replace production instructions with a specific audience-facing claim or decision' });
       if (unsupportedGuarantee.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });

@@ -172,6 +172,36 @@ test('process-detail retries state the point cap and diagram requirement', async
   assert.equal(result.plan.slides[1].points.length, 2);
 });
 
+test('explicit no-guarantee briefs reject absolute model claims before rendering', async () => {
+  const p = plan([slide('opening', 'cover'), slide('flow', 'process', { diagram: { nodes: ['Queue', 'Sync', 'Review'] } }), slide('decision', 'closing')]);
+  let flowCalls = 0;
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(slide => slide.id === JSON.parse(match[1]).id) : null;
+    if (item?.id === 'flow') flowCalls++;
+    if (flowCalls === 2 && item?.id === 'flow') assert.match(messages[1].content, /Remove absolute claims such as zero data loss/);
+    return { content: JSON.stringify(item ? { points: item.id === 'flow' && flowCalls === 1 ? ['The queue guarantees zero data loss'] : item.points,
+      notes: item.notes, sources: [], diagram: item.diagram } : p), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a process presentation for engineers. Do not invent guarantees.');
+  assert.equal(flowCalls, 2);
+  assert.deepEqual(result.plan.slides[1].points, p.slides[1].points);
+});
+
+test('targeted revision rejects an invented guarantee and preserves other slides', async () => {
+  const p = plan([slide('opening', 'cover'), slide('flow', 'process', { diagram: { nodes: ['Queue', 'Sync', 'Review'] } }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /Remove unsupported quantities, sources and absolute guarantees/);
+    return { content: JSON.stringify({ ...p.slides[1], message: calls === 1 ? 'The queue guarantees zero data loss' : 'Local queuing reduces the risk of lost handoffs.' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a process presentation for engineers. Do not invent guarantees.', { previousPlan: p, revision: 'Clarify the process implication', affectedIds: ['flow'] });
+  assert.equal(calls, 2);
+  assert.deepEqual(result.plan.slides[0], p.slides[0]);
+  assert.equal(result.plan.slides[1].message, 'Local queuing reduces the risk of lost handoffs.');
+});
+
 test('planning checkpoint resumes validated slides and rejects a different brief', async () => {
   const p = plan([slide('opening', 'cover'), slide('sequence', 'roadmap', { diagram: { nodes: ['Prepare', 'Pilot', 'Review'] } }), slide('decision', 'closing')]);
   const brief = 'Create a technical presentation for engineers about a proposed pilot.';
@@ -235,6 +265,8 @@ test('known audience-copy defects are flagged and Swedish renderer labels are lo
   const englishIssues = audienceCopyIssues(english);
   assert.ok(englishIssues.some(issue => issue.slideId === 'system' && issue.problem.includes('describes the presentation')));
   assert.ok(englishIssues.some(issue => issue.slideId === 'decision' && issue.problem.includes('unqualified guarantee')));
+  const stages = plan([slide('opening', 'cover'), slide('flow', 'process', { message: 'Report → Review → Approve → Archive', diagram: { nodes: ['Report', 'Review', 'Approve', 'Archive'] } }), slide('decision', 'closing')]);
+  assert.ok(audienceCopyIssues(stages).some(issue => issue.slideId === 'flow' && issue.problem.includes('repeats diagram stages')));
 });
 
 test('unsupported numbers are flagged before acceptance', () => {
