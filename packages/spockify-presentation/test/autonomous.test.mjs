@@ -101,6 +101,18 @@ test('unsupported numbers are flagged before acceptance', () => {
   assert.ok(issues.some(issue => issue.severity === 'major' && issue.problem.includes('30%')));
 });
 
+test('contrast review uses the actual text panel and catches low contrast inside it', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'editorial'), slide('c', 'closing')]));
+  const { spec } = compilePlan(p);
+  const panel = { id: 'b-dark-panel', kind: 'shape', shape: 'rect', box: { x: 1, y: 2, w: 5, h: 2 }, fill: '173038' };
+  const readable = { id: 'b-readable', kind: 'text', box: { x: 1.2, y: 2.2, w: 4, h: 0.6 }, text: 'Readable on dark', size: 23, color: 'FFFFFF' };
+  const unreadable = { id: 'b-unreadable', kind: 'text', box: { x: 1.2, y: 3.1, w: 4, h: 0.6 }, text: 'Pale on dark', size: 23, color: '263C43' };
+  spec.slides[1].objects.push(panel, readable, unreadable);
+  const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 });
+  assert.ok(!issues.some(issue => issue.problem.startsWith('b-readable has insufficient')));
+  assert.ok(issues.some(issue => issue.problem.startsWith('b-unreadable has insufficient')));
+});
+
 test('four-row comparisons keep native text clear of the conclusion line', () => {
   assert.throws(() => validatePlan(plan([slide('a', 'cover'), slide('b', 'comparison'), slide('c', 'closing')])), /two explicit alternatives/);
   const c = { leftLabel: 'Option A', leftPoints: ['One', 'Two', 'Three', 'Four'], rightLabel: 'Option B', rightPoints: ['Five', 'Six', 'Seven', 'Eight'] };

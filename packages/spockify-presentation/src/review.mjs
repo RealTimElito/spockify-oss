@@ -7,6 +7,27 @@ const luminance = color => {
 };
 const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const blend = (front, back, opacity) => {
+  const channels = color => color.replace('#', '').match(/../g).map(part => parseInt(part, 16));
+  const behind = channels(back);
+  return channels(front).map((value, index) => Math.round(value * opacity + behind[index] * (1 - opacity)).toString(16).padStart(2, '0')).join('');
+};
+function textBackground(slide, object, theme) {
+  let background = slide.background ?? theme.background;
+  for (const previous of slide.objects) {
+    if (previous === object) break;
+    if (!['shape', 'image'].includes(previous.kind)) continue;
+    const coverage = overlap(previous.box, object.box) / (object.box.w * object.box.h);
+    if (coverage < 0.95) continue;
+    if (previous.kind === 'image') background = null;
+    else if (['rect', 'roundRect'].includes(previous.shape)) {
+      const transparency = Math.max(0, Math.min(100, previous.transparency ?? 0));
+      background = transparency === 0 ? (previous.fill ?? theme.accent)
+        : background ? blend(previous.fill ?? theme.accent, background, 1 - transparency / 100) : null;
+    }
+  }
+  return background;
+}
 const normalizedCopy = value => String(value).toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 export function audienceCopyIssues(plan) {
@@ -84,7 +105,11 @@ export function deterministicReview(plan, spec, checks, brief = '') {
     for (const object of slide.objects) {
       if (object.kind === 'text' && object.size < 10) issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} font ${object.size}pt is too small`, change: 'Increase text size and shorten content' });
       if (object.kind === 'text' && object.text.length > Math.max(100, object.box.w * object.box.h * object.size * 0.53)) issues.push({ slideId: slide.id, severity: 'minor', problem: `${object.id} may overflow its box`, change: 'Shorten text or enlarge its box' });
-      if (object.kind === 'text' && contrast(object.color ?? spec.theme.ink, slide.background ?? spec.theme.background) < (object.size >= 24 ? 3 : 4.5)) issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} has insufficient text/background contrast`, change: 'Choose a higher contrast text color' });
+      if (object.kind === 'text') {
+        const background = textBackground(slide, object, spec.theme);
+        if (background && contrast(object.color ?? spec.theme.ink, background) < (object.size >= 24 ? 3 : 4.5))
+          issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} has insufficient text/background contrast`, change: 'Choose a higher contrast text color' });
+      }
     }
     for (let a = 0; a < textObjects.length; a++) for (let b = a + 1; b < textObjects.length; b++) {
       if (overlap(textObjects[a].box, textObjects[b].box) > 0.03) issues.push({ slideId: slide.id, severity: 'major', problem: `${textObjects[a].id} overlaps ${textObjects[b].id}`, change: 'Separate text boxes' });
