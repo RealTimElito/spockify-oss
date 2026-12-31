@@ -1,0 +1,109 @@
+import { parseModelJson } from './model.mjs';
+
+const severities = new Set(['critical', 'major', 'minor']);
+const luminance = color => {
+  const c = color.replace('#', '').match(/../g).map(part => parseInt(part, 16) / 255).map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const normalizedCopy = value => String(value).toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+export function audienceCopyIssues(plan) {
+  const issues = [];
+  const seenPoints = new Map();
+  const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
+  const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
+  for (const slide of plan.slides) {
+    for (const [field, value] of [['title', slide.title], ['message', slide.message], ...slide.points.map((point, index) => [`point ${index + 1}`, point])]) {
+      if (metaCopy.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} describes the presentation instead of the subject: ${value.slice(0, 130)}`, change: 'Replace production instructions with a specific audience-facing claim or decision' });
+      if (unsupportedGuarantee.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });
+    }
+    if (plan.language === 'sv' && /^(?:source|sources|overview|executive summary|recommendation|next steps|implementation path|roadmap)$/i.test(slide.title.trim())) {
+      issues.push({ slideId: slide.id, severity: 'major', problem: `English section title in Swedish presentation: ${slide.title}`, change: 'Use a natural Swedish title that communicates this slide’s purpose' });
+    }
+    const message = normalizedCopy(slide.message);
+    if (message && slide.points.some(point => normalizedCopy(point) === message)) issues.push({ slideId: slide.id, severity: 'minor', problem: 'A point repeats the slide message verbatim', change: 'Use the point to add evidence, implication or a distinct action' });
+    for (const point of slide.points) {
+      const key = normalizedCopy(point);
+      if (key.length < 24) continue;
+      const previous = seenPoints.get(key);
+      if (previous && previous !== slide.id) issues.push({ slideId: slide.id, severity: 'minor', problem: `Point repeats slide ${previous}: ${point.slice(0, 130)}`, change: 'Consolidate the point or add a new implication' });
+      else seenPoints.set(key, slide.id);
+    }
+  }
+  return issues;
+}
+
+function parseIssues(content, slideIds, stage) {
+  const parsed = parseModelJson(content);
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.issues)) throw new Error(`${stage} review did not return issues array`);
+  return parsed.issues.map((item, index) => {
+    if (!item || !slideIds.includes(item.slideId) || !severities.has(item.severity) || typeof item.problem !== 'string' || typeof item.change !== 'string') throw new Error(`${stage} review issue ${index + 1} invalid`);
+    return { slideId: item.slideId, severity: item.severity, problem: item.problem.slice(0, 700), change: item.change.slice(0, 700) };
+  });
+}
+
+export async function editorialReview(model, brief, plan, onStep = () => {}) {
+  const receipts = [];
+  const issues = [];
+  const ids = plan.slides.map(slide => slide.id);
+  const schema = `Return ONLY JSON {"issues":[{"slideId":"one of the supplied ids","severity":"critical|major|minor","problem":"specific text and finding","change":"concrete correction"}]}. Do not invent problems. If none, return {"issues":[]}.`;
+  const overview = await model.complete([{ role: 'system', content: `You are an independent presentation editor. Check the full story for narrative coherence, repeated claims, contradictions, audience fit, language consistency and whether the original request is answered. Titles and messages must make useful audience-facing claims, not explain the slide format. For Swedish, check titles, labels, points and notes for untranslated English and unnatural phrasing. Flag unsupported promises and generic recommendations. ${schema}` },
+    { role: 'user', content: `Original request:\n${brief}\n\nNarrative: ${plan.narrative}\nSlides: ${JSON.stringify(plan.slides.map(slide => ({ id: slide.id, title: slide.title, message: slide.message, layout: slide.layout, points: slide.points, comparison: slide.comparison, chart: slide.chart, table: slide.table, diagram: slide.diagram })))}` }], { maxTokens: 1600, temperature: 0 });
+  receipts.push({ scope: 'narrative', ...overview.receipt });
+  issues.push(...parseIssues(overview.content, ids, 'editorial narrative'));
+  onStep('narrative');
+  for (const slide of plan.slides) {
+    const response = await model.complete([{ role: 'system', content: `You are an independent presentation proofreader. Check grammar, spelling, Swedish/English terminology, unsupported factual and numerical claims, internal consistency, audience appropriateness, citation visibility and whether speaker notes support the slide. Find copy that describes the slide, diagram, chart, editability or speaker notes instead of stating a useful takeaway. Check whether chart messages explain the data's implication. Flag repeated messages or points, untranslated labels in Swedish and unsupported guarantees. A chart without a verifiable source is major. For a comparison slide, the comparison object contains the rendered left and right columns; points may not be rendered. ${schema}` },
+      { role: 'user', content: `Original request:\n${brief}\n\nSlide to proofread:\n${JSON.stringify(slide)}` }], { maxTokens: 2200, temperature: 0 });
+    receipts.push({ scope: slide.id, ...response.receipt });
+    issues.push(...parseIssues(response.content, [slide.id], 'editorial slide'));
+    onStep(slide.id);
+  }
+  return { issues, receipt: { provider: receipts[0]?.provider, model: receipts[0]?.model, endpoint: receipts[0]?.endpoint, calls: receipts } };
+}
+
+export async function visualReview(model, plan, pngFiles, spec, onStep = () => {}) {
+  if (pngFiles.length !== plan.slides.length) throw new Error('Visual review requires every rendered slide image');
+  const reviews = [];
+  for (const [index, slide] of plan.slides.entries()) {
+    const system = `You are an independent presentation art director reviewing a real rendered slide image. Inspect actual pixels for clipping, overlaps, bounds, readability, contrast, alignment, hierarchy, typography, wrapping, diagram relations, misleading charts, repetition and whether the visual supports the slide message. The slide's native diagram nodes are labels, not chart data. Return ONLY JSON {"issues":[{"slideId":"${slide.id}","severity":"critical|major|minor","problem":"specific visible location and evidence","change":"concrete feasible specification correction"}]}. Report only problems actually visible in the image. A clipping fix should shorten text, reduce font size or enlarge its box; it should not increase font size or shrink its box. If no visible issue, return {"issues":[]}.`;
+    const objects = spec?.slides[index]?.objects.map(object => ({ id: object.id, kind: object.kind, text: object.text ?? null, box: object.box })) ?? [];
+    const result = await model.complete([{ role: 'system', content: system }, { role: 'user', content: `Slide ${index + 1}: ${slide.title}\nLayout: ${slide.layout}\nIntended message: ${slide.message}\nNative objects: ${JSON.stringify(objects)}\nInspect the attached rendered slide image.` }], { images: [pngFiles[index]], maxTokens: 1400, temperature: 0 });
+    reviews.push({ slideId: slide.id, issues: parseIssues(result.content, [slide.id], 'visual'), receipt: result.receipt, image: pngFiles[index] });
+    onStep(slide.id);
+  }
+  return { reviews, issues: reviews.flatMap(review => review.issues) };
+}
+
+export function deterministicReview(plan, spec, checks, brief = '') {
+  const issues = audienceCopyIssues(plan);
+  for (const [index, slide] of spec.slides.entries()) {
+    const textObjects = slide.objects.filter(object => object.kind === 'text');
+    for (const object of slide.objects) {
+      if (object.kind === 'text' && object.size < 10) issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} font ${object.size}pt is too small`, change: 'Increase text size and shorten content' });
+      if (object.kind === 'text' && object.text.length > Math.max(100, object.box.w * object.box.h * object.size * 0.53)) issues.push({ slideId: slide.id, severity: 'minor', problem: `${object.id} may overflow its box`, change: 'Shorten text or enlarge its box' });
+      if (object.kind === 'text' && contrast(object.color ?? spec.theme.ink, slide.background ?? spec.theme.background) < (object.size >= 24 ? 3 : 4.5)) issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} has insufficient text/background contrast`, change: 'Choose a higher contrast text color' });
+    }
+    for (let a = 0; a < textObjects.length; a++) for (let b = a + 1; b < textObjects.length; b++) {
+      if (overlap(textObjects[a].box, textObjects[b].box) > 0.03) issues.push({ slideId: slide.id, severity: 'major', problem: `${textObjects[a].id} overlaps ${textObjects[b].id}`, change: 'Separate text boxes' });
+    }
+    if (slide.sources?.join(' · ').length > 242) issues.push({ slideId: slide.id, severity: 'major', problem: 'Visible source line is truncated', change: 'Shorten citation labels or split them across the slide' });
+    if (brief) {
+      const sourceBrief = brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '');
+      const originalNumbers = (sourceBrief.match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
+      const planSlide = plan.slides[index];
+      for (const sentence of [planSlide.title, planSlide.message, ...planSlide.points, planSlide.notes].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
+        const numbers = sentence.match(/\b\d+(?:[.,]\d+)?%?/g) ?? [];
+        if (numbers.some(value => !originalNumbers.includes(value.replace(',', '.')) && !originalNumbers.some(input => Number(input) === Number(value.replace(',', '.')))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) {
+          issues.push({ slideId: slide.id, severity: 'major', problem: `Unqualified number in model-authored text: ${sentence.trim().slice(0, 120)}`, change: 'Remove the unsupported number or visibly label it as a hypothetical proposal' });
+        }
+      }
+    }
+    if (slide.objects.length === 0) issues.push({ slideId: slide.id, severity: 'critical', problem: 'Slide has no objects', change: 'Add content' });
+    if (plan.slides[index].chart && !slide.objects.some(object => object.kind === 'chart')) issues.push({ slideId: slide.id, severity: 'critical', problem: 'Planned chart missing', change: 'Restore native chart' });
+  }
+  if (checks.slideCount !== spec.slides.length || checks.noteCount !== spec.slides.length) throw new Error('Rendered slide/notes count mismatch');
+  return issues;
+}

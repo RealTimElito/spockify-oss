@@ -146,6 +146,8 @@ export function webUiBaseForLogin(baseUrl: string): string {
 export function liteLlmBaseForApi(baseUrl: string): string {
   try {
     const u = new URL(baseUrl.includes('://') ? baseUrl : `http://${baseUrl}`);
+    // A standard HTTPS reverse proxy may serve /v1 without a separate port.
+    if (u.protocol === 'https:' && !u.port) return baseUrl.replace(/\/+$/, '');
     const port = u.port || (u.protocol === 'https:' ? '443' : '80');
     if (LITELLM_PORTS.has(port)) return baseUrl.replace(/\/+$/, '');
     if (!OWUI_PORTS.has(port) && port !== '') return baseUrl.replace(/\/+$/, '');

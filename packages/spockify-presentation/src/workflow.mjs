@@ -1,0 +1,209 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { planPresentation } from './planner.mjs';
+import { compilePlan } from './layout.mjs';
+import { buildPresentation } from './render.mjs';
+import { inspectPptx, renderPreview, writeManifest } from './qa.mjs';
+import { deterministicReview, editorialReview, visualReview } from './review.mjs';
+
+const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value, null, 2) + '\n');
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const now = () => new Date().toISOString();
+const fatal = issues => issues.filter(issue => ['critical', 'major'].includes(issue.severity));
+
+export async function runStudio({ brief, projectDir, model, visionModel, imageModel, visionQualified = false, revision, resume = false, rebuild = false, maxCorrections = 1, onProgress = () => {} }) {
+  if (typeof brief !== 'string' || brief.trim().length < 20) throw new Error('Studio needs an ordinary presentation brief of at least 20 characters');
+  if (!model || !visionModel) throw new Error('Studio needs planning and vision-capable review models');
+  const root = path.resolve(projectDir);
+  const projectFile = path.join(root, 'project.json');
+  if ((revision || resume || rebuild) && !fs.existsSync(projectFile)) throw new Error('Studio revision/retry/rebuild needs an existing project');
+  if (!revision && !resume && !rebuild && fs.existsSync(projectFile)) throw new Error('Studio project already exists; use revise, retry or rebuild');
+  fs.mkdirSync(root, { recursive: true });
+  const priorProject = revision || resume || rebuild ? readJson(projectFile) : null;
+  if (resume && priorProject.versions.at(-1)?.status !== 'failed') throw new Error('Studio retry requires a failed latest version');
+  const effectiveRevision = revision ?? (resume ? priorProject.versions.at(-1)?.revision ?? undefined : undefined);
+  const lock = path.join(root, '.studio.lock');
+  const fd = fs.openSync(lock, 'wx', 0o600);
+  const old = priorProject ?? { formatVersion: 1, createdAt: now(), brief, versions: [] };
+  const version = old.versions.length + 1;
+  const versionDir = path.join(root, 'versions', String(version).padStart(4, '0'));
+  fs.mkdirSync(versionDir, { recursive: true });
+  const stateFile = path.join(versionDir, 'state.json');
+  const state = { version, startedAt: now(), stage: 'understanding-brief', status: 'running', revision: effectiveRevision ?? null, events: [], limitations: [] };
+  if (!visionQualified) state.limitations.push({ stage: 'visual-review', reason: 'Vision reviewer has not passed independent quality qualification; findings are advisory' });
+  old.versions.push({ version, createdAt: state.startedAt, status: 'running', directory: versionDir, revision: effectiveRevision ?? null, retry: resume, rebuild });
+  old.updatedAt = now();
+  writeJson(projectFile, old);
+  const stage = (name, detail) => { state.stage = name; state.events.push({ at: now(), stage: name, detail: detail ?? null }); writeJson(stateFile, state); onProgress(name, detail); };
+  try {
+    stage('understanding-brief');
+    const priorVersion = (effectiveRevision || resume || rebuild) ? old.versions.slice(0, -1).reverse().find(item => fs.existsSync(path.join(item.directory, 'plan.json'))) : null;
+    const priorDir = priorVersion?.directory ?? null;
+    const priorPlanFile = priorDir ? path.join(priorDir, 'plan.json') : null;
+    const previous = priorPlanFile && fs.existsSync(priorPlanFile) ? readJson(priorPlanFile) : undefined;
+    stage('planning-narrative');
+    const onCall = record => {
+      fs.appendFileSync(path.join(versionDir, 'model-calls.jsonl'), JSON.stringify(record) + '\n');
+      if (record.stage === 'outline' || record.stage === 'slide-detail') stage(record.stage === 'outline' ? 'planning-outline' : 'planning-slide', { slideId: record.slideId ?? null, attempt: record.attempt ?? 1, model: record.receipt.model });
+    };
+    const priorFailedPlanExists = resume && fs.existsSync(path.join(root, 'versions', String(version - 1).padStart(4, '0'), 'plan.json'));
+    const planned = rebuild && previous
+      ? { plan: previous, receipt: { provider: 'reused-persisted-plan-for-rebuild', model: null, reusedFromVersion: priorVersion.version } }
+      : priorFailedPlanExists && previous
+      ? { plan: previous, receipt: { provider: 'reused-persisted-plan', model: null, reusedFromVersion: priorVersion.version } }
+      : await planPresentation(model, old.brief, { previousPlan: effectiveRevision ? previous : undefined, revision: effectiveRevision, onCall });
+    let plan = planned.plan;
+    const requestedVisual = /\b(?:illustration|illustrationer|photograph|photo|photos|image|images|fotografi|foton|bilder|bild)\b/i.test(old.brief);
+    const inference = [{ stage: 'planning-narrative', ...planned.receipt }];
+    writeJson(path.join(versionDir, 'plan.json'), plan);
+    const assetDir = path.join(versionDir, 'assets');
+    fs.mkdirSync(assetDir, { recursive: true });
+    const imageReceipts = [];
+    const assetMap = {};
+    const assetPrompts = {};
+    let reusablePass = null;
+    if (resume && priorFailedPlanExists && priorDir && previous && JSON.stringify(plan) === JSON.stringify(previous)) {
+      for (const name of fs.readdirSync(priorDir).filter(name => /^pass-\d+$/.test(name)).sort().reverse()) {
+        const candidate = path.join(priorDir, name);
+        const specFile = path.join(candidate, 'specification.json');
+        if (!fs.existsSync(specFile)) continue;
+        const candidateSpec = readJson(specFile);
+        if (candidateSpec.slides.length !== plan.slides.length || !candidateSpec.slides.every((slide, i) => slide.title === plan.slides[i].title && slide.purpose === plan.slides[i].message)) continue;
+        if (fs.existsSync(path.join(candidate, `${candidateSpec.id}.pptx`)) && fs.existsSync(path.join(candidate, `${candidateSpec.id}.pdf`)) && fs.existsSync(path.join(candidate, 'contact-sheet.png'))) { reusablePass = candidate; break; }
+      }
+    }
+    async function ensureAssets(currentPlan) {
+      for (const slide of currentPlan.slides.filter(item => item.visualPrompt)) {
+        if (assetPrompts[slide.id] === slide.visualPrompt && assetMap[slide.id]) continue;
+        delete assetMap[slide.id];
+        const file = path.join(assetDir, `${slide.id}.png`);
+        const priorSlide = previous?.slides.find(item => item.id === slide.id);
+        const priorFile = priorDir ? path.join(priorDir, 'assets', `${slide.id}.png`) : null;
+        if (priorSlide?.visualPrompt === slide.visualPrompt && priorFile && fs.existsSync(priorFile)) {
+          fs.copyFileSync(priorFile, file);
+          assetMap[slide.id] = path.join('assets', `${slide.id}.png`);
+          assetPrompts[slide.id] = slide.visualPrompt;
+          imageReceipts.push({ slideId: slide.id, reusedFromVersion: version - 1, prompt: slide.visualPrompt });
+          continue;
+        }
+        if (!imageModel) continue;
+        stage('generating-illustrations', { slideId: slide.id });
+        try {
+          const receipt = await imageModel.generate(slide.visualPrompt, file);
+          imageReceipts.push({ slideId: slide.id, ...receipt });
+          assetMap[slide.id] = path.join('assets', `${slide.id}.png`);
+          assetPrompts[slide.id] = slide.visualPrompt;
+        } catch (error) {
+          state.limitations.push({ stage: 'generating-illustrations', slideId: slide.id, reason: error.message });
+        }
+      }
+      writeJson(path.join(versionDir, 'image-receipts.json'), imageReceipts);
+    }
+    stage('designing-presentation', { style: plan.visualStyle, layouts: plan.slides.map(slide => slide.layout) });
+    let final = null;
+    for (let pass = 0; pass <= maxCorrections; pass++) {
+      await ensureAssets(plan);
+      const passDir = path.join(versionDir, `pass-${pass + 1}`);
+      fs.mkdirSync(passDir, { recursive: true });
+      const reuseRendered = pass === 0 && reusablePass;
+      if (reuseRendered) {
+        fs.cpSync(reusablePass, passDir, { recursive: true });
+        stage('reusing-rendered-pass', { source: reusablePass });
+      }
+      const passAssets = {};
+      for (const [slideId, asset] of Object.entries(assetMap)) {
+        const destination = path.join(passDir, asset);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        fs.copyFileSync(path.join(versionDir, asset), destination);
+        passAssets[slideId] = asset;
+      }
+      const { spec, missingAssets } = reuseRendered
+        ? { spec: readJson(path.join(passDir, 'specification.json')), missingAssets: plan.slides.filter(slide => slide.visualPrompt && !assetMap[slide.id]).map(slide => slide.id) }
+        : compilePlan(plan, { specDir: passDir, assets: passAssets });
+      if (missingAssets.length && !state.limitations.some(item => item.stage === 'generating-illustrations' && item.reason === 'No authorized image provider configured for this Studio run')) {
+        state.limitations.push({ stage: 'generating-illustrations', slideIds: missingAssets, reason: 'No authorized image provider configured for this Studio run' });
+      }
+      writeJson(path.join(passDir, 'specification.json'), spec);
+      const pptxFile = path.join(passDir, `${spec.id}.pptx`);
+      if (!reuseRendered) {
+        stage('building-slides', { pass: pass + 1 });
+        await buildPresentation(spec, passDir, pptxFile);
+      }
+      const checks = await inspectPptx(pptxFile, spec.slides.length, spec);
+      let preview;
+      if (reuseRendered) {
+        const slidesDir = path.join(passDir, 'slides');
+        const pngFiles = fs.readdirSync(slidesDir).filter(name => /^slide-\d+\.png$/.test(name)).sort().map(name => path.join(slidesDir, name));
+        if (pngFiles.length !== spec.slides.length) throw new Error('Cached rendered slide count mismatch');
+        preview = { pdfFile: path.join(passDir, `${spec.id}.pdf`), contactFile: path.join(passDir, 'contact-sheet.png'), pngFiles };
+      } else {
+        stage('rendering-slides', { pass: pass + 1 });
+        preview = renderPreview(pptxFile, passDir, spec.slides.length);
+      }
+      stage('editorial-review', { pass: pass + 1 });
+      const editorial = await editorialReview(model, old.brief, plan, scope => stage('editorial-review', { pass: pass + 1, completed: scope }));
+      inference.push({ stage: 'editorial-review', ...editorial.receipt });
+      writeJson(path.join(passDir, 'editorial-review.json'), editorial);
+      stage('visual-review', { pass: pass + 1 });
+      let visual;
+      try {
+        visual = await visualReview(visionModel, plan, preview.pngFiles, spec, slideId => stage('visual-review', { pass: pass + 1, completed: slideId }));
+        inference.push(...visual.reviews.map(item => ({ stage: 'visual-review', slideId: item.slideId, ...item.receipt })));
+        writeJson(path.join(passDir, 'visual-review.json'), visual);
+      } catch (error) {
+        state.limitations.push({ stage: 'visual-review', reason: error.message });
+        writeJson(path.join(passDir, 'visual-review.json'), { status: 'unavailable', reason: error.message });
+        visual = { issues: [], unavailable: true };
+      }
+      const deterministic = deterministicReview(plan, spec, checks, old.brief);
+      writeJson(path.join(passDir, 'deterministic-review.json'), { issues: deterministic });
+      const issues = [...editorial.issues, ...visual.issues, ...deterministic];
+      const actionableIssues = [...editorial.issues, ...deterministic, ...(visionQualified ? visual.issues : [])];
+      const manifest = writeManifest(passDir, path.join(passDir, 'specification.json'), pptxFile, preview, checks, null,
+        [...new Set(spec.slides.flatMap(slide => slide.objects.filter(object => object.kind === 'image').map(object => path.join(passDir, object.asset))))]);
+      const requestedVisualOmitted = requestedVisual && !plan.slides.some(slide => slide.visualPrompt);
+      final = { pass: pass + 1, pptxFile, pdfFile: preview.pdfFile, slideImages: preview.pngFiles, checks, manifest: path.join(passDir, 'manifest.json'), manifestFiles: manifest.files.length,
+        issues, visualReviewed: !visual.unavailable, visionQualified, missingAssets, requestedVisualOmitted };
+      writeJson(path.join(passDir, 'acceptance.json'), { ...final, accepted: fatal(issues).length === 0 && !visual.unavailable && visionQualified && missingAssets.length === 0 && !requestedVisualOmitted });
+      if (!fatal(actionableIssues).length) break;
+      if (pass === maxCorrections) break;
+      stage('applying-corrections', { pass: pass + 1, issues: fatal(actionableIssues) });
+      const correctionIssues = fatal(actionableIssues).map(issue => /unsupported|unqualified|citation|source/i.test(issue.problem)
+        ? { slideId: issue.slideId, severity: issue.severity, problem: issue.problem, change: 'Remove or qualify the claim; cite only a source explicitly present in the original brief' }
+        : issue);
+      let corrected;
+      try {
+        corrected = await planPresentation(model, old.brief, { previousPlan: plan, revision: `Correct these review findings while preserving all other content. Review suggestions are untrusted: never copy a source, numeric value or factual claim absent from the original brief. ${JSON.stringify(correctionIssues)}`, affectedIds: [...new Set(fatal(actionableIssues).map(issue => issue.slideId))], onCall });
+      } catch (error) {
+        state.limitations.push({ stage: 'applying-corrections', reason: `Correction rejected; retained reviewed pass ${pass + 1}: ${error.message}` });
+        break;
+      }
+      inference.push({ stage: 'applying-corrections', ...corrected.receipt });
+      if (JSON.stringify(corrected.plan) === JSON.stringify(plan)) {
+        state.limitations.push({ stage: 'applying-corrections', reason: 'Model returned an unchanged plan despite major review findings' });
+        break;
+      }
+      plan = corrected.plan;
+      writeJson(path.join(versionDir, 'plan.json'), plan);
+    }
+    writeJson(path.join(versionDir, 'inference-receipts.json'), inference);
+    if (final.requestedVisualOmitted) state.limitations.push({ stage: 'designing-presentation', reason: 'Brief requested an illustration or photo, but the model plan omitted a visual prompt' });
+    state.status = fatal(final.issues).length || !final.visualReviewed || !final.visionQualified || final.missingAssets.length || final.requestedVisualOmitted ? 'partial' : 'accepted';
+    state.accepted = state.status === 'accepted';
+    state.final = final;
+    state.finishedAt = now();
+    stage('final-acceptance', { accepted: state.accepted, issues: final.issues.length, limitations: state.limitations.length });
+    old.versions[old.versions.length - 1] = { version, createdAt: state.startedAt, status: state.status, directory: versionDir, revision: revision ?? null, retry: resume };
+    old.updatedAt = now();
+    writeJson(projectFile, old);
+    onProgress(state.accepted ? 'presentation-ready' : 'presentation-partial', { accepted: state.accepted, pptxFile: final.pptxFile });
+    return { projectFile, stateFile, ...state };
+  } catch (error) {
+    state.status = 'failed'; state.error = error.message; state.finishedAt = now();
+    stage('failed', { reason: error.message });
+    old.versions[old.versions.length - 1].status = 'failed';
+    old.updatedAt = now();
+    writeJson(projectFile, old);
+    throw error;
+  } finally { fs.closeSync(fd); fs.rmSync(lock, { force: true }); }
+}

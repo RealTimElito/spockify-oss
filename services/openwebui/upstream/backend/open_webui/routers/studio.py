@@ -1,0 +1,83 @@
+"""Authenticated OpenWebUI proxy for the optional Studio presentation worker."""
+
+import os
+
+import aiohttp
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel
+
+from open_webui.utils.auth import get_verified_user
+from open_webui.utils.session_pool import get_session
+
+router = APIRouter()
+
+
+def configured() -> bool:
+    return bool(os.environ.get('SPOCKIFY_STUDIO_URL') and os.environ.get('SPOCKIFY_STUDIO_SERVICE_TOKEN'))
+
+
+async def forward(method: str, route: str, user_id: str, payload: dict | None = None):
+    if not configured():
+        raise HTTPException(status_code=503, detail='Studio presentation worker is not configured')
+    url = os.environ['SPOCKIFY_STUDIO_URL'].rstrip('/') + route
+    headers = {
+        'X-Studio-Token': os.environ['SPOCKIFY_STUDIO_SERVICE_TOKEN'],
+        'X-Studio-User-Id': user_id,
+    }
+    session = await get_session()
+    try:
+        async with session.request(method, url, headers=headers, json=payload) as upstream:
+            if upstream.status >= 400:
+                raise HTTPException(status_code=upstream.status, detail=(await upstream.text())[:500])
+            return await upstream.json()
+    except aiohttp.ClientError as error:
+        raise HTTPException(status_code=502, detail='Studio presentation worker is unreachable') from error
+
+
+class CreateBody(BaseModel):
+    brief: str
+
+
+class ReviseBody(BaseModel):
+    request: str
+
+
+@router.post('/jobs')
+async def create_job(body: CreateBody, user=Depends(get_verified_user)):
+    return await forward('POST', '/jobs', user.id, {'brief': body.brief})
+
+
+@router.post('/jobs/{job_id}/revise')
+async def revise_job(job_id: str, body: ReviseBody, user=Depends(get_verified_user)):
+    return await forward('POST', f'/jobs/{job_id}/revise', user.id, {'request': body.request})
+
+
+@router.get('/jobs/{job_id}')
+async def get_job(job_id: str, user=Depends(get_verified_user)):
+    return await forward('GET', f'/jobs/{job_id}', user.id)
+
+
+@router.get('/jobs/{job_id}/files/{kind}')
+async def get_file(job_id: str, kind: str, user=Depends(get_verified_user)):
+    if kind not in ('pptx', 'pdf'):
+        raise HTTPException(status_code=404, detail='File unavailable')
+    if not configured():
+        raise HTTPException(status_code=503, detail='Studio presentation worker is not configured')
+    url = os.environ['SPOCKIFY_STUDIO_URL'].rstrip('/') + f'/jobs/{job_id}/files/{kind}'
+    session = await get_session()
+    try:
+        async with session.get(url, headers={
+            'X-Studio-Token': os.environ['SPOCKIFY_STUDIO_SERVICE_TOKEN'],
+            'X-Studio-User-Id': user.id,
+        }) as upstream:
+            if upstream.status >= 400:
+                raise HTTPException(status_code=upstream.status, detail='File unavailable')
+            content = await upstream.read()
+            if len(content) > 50_000_000:
+                raise HTTPException(status_code=413, detail='Studio file exceeds delivery limit')
+            return Response(content, media_type=upstream.headers.get('content-type'), headers={
+                'Content-Disposition': upstream.headers.get('content-disposition', f'attachment; filename="studio.{kind}"'),
+                'Cache-Control': 'private, no-store',
+            })
+    except aiohttp.ClientError as error:
+        raise HTTPException(status_code=502, detail='Studio presentation worker is unreachable') from error

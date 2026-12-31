@@ -1,0 +1,213 @@
+import { parseModelJson } from './model.mjs';
+
+const layouts = new Set(['cover', 'editorial', 'summary', 'comparison', 'process', 'architecture', 'timeline', 'roadmap', 'chart', 'table', 'risk', 'case-study', 'photo', 'section', 'closing']);
+const text = (value, label, max = 500) => {
+  if (typeof value !== 'string' || !value.trim() || value.length > max) throw new Error(`Studio plan ${label} must contain 1–${max} characters`);
+  return value.trim();
+};
+const slug = value => String(value).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 44);
+const sourceIsGrounded = (source, brief) => brief.toLowerCase().includes(source.toLowerCase().trim());
+const chartValuesGrounded = (slide, brief) => {
+  if (!slide.chart) return true;
+  const supplied = (brief.match(/\b\d+(?:[.,]\d+)?\b/g) ?? []).map(value => Number(value.replace(',', '.')));
+  return slide.chart.values.every(value => supplied.some(input => Math.abs(input - value) <= Math.max(0.01, Math.abs(input) * 0.002)));
+};
+const unqualifiedNumber = (slide, brief) => {
+  const supplied = (brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '').match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
+  for (const sentence of [slide.title, slide.message, ...(slide.points ?? []), slide.notes ?? '', ...Object.values(slide.comparison ?? {}).flat()].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
+    const numbers = sentence.match(/\b\d+(?:[.,]\d+)?%?/g) ?? [];
+    if (numbers.some(value => !supplied.includes(value.replace(',', '.')) && !supplied.some(input => Number(input) === Number(value.replace(',', '.')))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) return sentence.trim().slice(0, 130);
+  }
+  return null;
+};
+
+export function validatePlan(plan, requestedCount) {
+  if (!plan || typeof plan !== 'object') throw new Error('Studio plan must be a JSON object');
+  for (const key of ['title', 'audience', 'purpose', 'language', 'visualStyle', 'narrative']) text(plan[key], key, 1000);
+  if (!Array.isArray(plan.slides) || plan.slides.length < 3 || plan.slides.length > 30) throw new Error('Studio plan requires 3–30 slides');
+  if (requestedCount && plan.slides.length !== requestedCount) throw new Error(`Studio plan has ${plan.slides.length} slides; brief requested ${requestedCount}`);
+  const ids = new Set();
+  for (const [i, slide] of plan.slides.entries()) {
+    if (!slide || typeof slide !== 'object') throw new Error(`Studio slide ${i + 1} missing`);
+    slide.id = slug(slide.id || `slide-${i + 1}`) || `slide-${i + 1}`;
+    if (ids.has(slide.id)) throw new Error(`Studio duplicate slide id ${slide.id}`);
+    ids.add(slide.id);
+    for (const key of ['title', 'message', 'notes']) text(slide[key], `${slide.id}.${key}`, key === 'notes' ? 3500 : 500);
+    if (!layouts.has(slide.layout)) throw new Error(`Studio slide ${slide.id} has unsupported layout ${slide.layout}`);
+    if (!Array.isArray(slide.points) || slide.points.length > 6 || slide.points.some(point => typeof point !== 'string' || point.length > 220)) throw new Error(`Studio slide ${slide.id} has invalid points`);
+    if (slide.sources !== undefined && (!Array.isArray(slide.sources) || slide.sources.some(source => typeof source !== 'string' || source.length > 500))) throw new Error(`Studio slide ${slide.id} has invalid sources`);
+    if (slide.chart !== undefined) {
+      if (!['bar', 'line', 'doughnut'].includes(slide.chart.type) || !Array.isArray(slide.chart.labels) || !Array.isArray(slide.chart.values) || slide.chart.labels.length < 2 || slide.chart.labels.length > 12 || slide.chart.labels.length !== slide.chart.values.length || !slide.chart.values.every(Number.isFinite)) throw new Error(`Studio slide ${slide.id} has invalid chart`);
+      text(slide.chart.unit, `${slide.id}.chart.unit`, 60);
+      if (!slide.sources?.length) throw new Error(`Studio chart slide ${slide.id} needs a visible source`);
+    }
+    if (slide.table !== undefined && (!Array.isArray(slide.table) || slide.table.length < 2 || slide.table.length > 8 || slide.table.some(row => !Array.isArray(row) || row.length < 2 || row.length > 4 || row.some(cell => typeof cell !== 'string' || cell.length > 140)))) throw new Error(`Studio slide ${slide.id} has invalid table`);
+    if (slide.layout === 'comparison' && !slide.comparison) throw new Error(`Studio comparison slide ${slide.id} needs two explicit alternatives`);
+    if (slide.comparison && (['leftLabel', 'rightLabel'].some(key => typeof slide.comparison[key] !== 'string' || !slide.comparison[key].trim()) || ['leftPoints', 'rightPoints'].some(key => !Array.isArray(slide.comparison[key]) || slide.comparison[key].length < 1 || slide.comparison[key].length > 4 || slide.comparison[key].some(value => typeof value !== 'string' || value.length > 180)))) throw new Error(`Studio slide ${slide.id} has invalid two-sided comparison`);
+    if (slide.diagram !== undefined) {
+      if (Array.isArray(slide.diagram.nodes)) slide.diagram.nodes = slide.diagram.nodes.map(node => typeof node === 'string' ? node : node?.text ?? node?.label ?? node?.name);
+      if (!Array.isArray(slide.diagram.nodes) || slide.diagram.nodes.length < 2 || slide.diagram.nodes.length > 6 || slide.diagram.nodes.some(node => typeof node !== 'string' || node.length > 100)) throw new Error(`Studio slide ${slide.id} has invalid diagram`);
+    }
+    if (slide.visualPrompt !== undefined) {
+      text(slide.visualPrompt, `${slide.id}.visualPrompt`, 500);
+      if (/^(?:add|adjust|increase|reduce|move|remove|fix|shorten|ensure)\b/i.test(slide.visualPrompt.trim()) && /\b(?:clipping|overlap|margin|font|divider|text box|slide border|layout)\b/i.test(slide.visualPrompt)) throw new Error(`Studio slide ${slide.id} visualPrompt is a layout edit, not image content`);
+    }
+    if (slide.layout === 'photo' && !slide.visualPrompt) throw new Error(`Studio photo slide ${slide.id} requires an image prompt`);
+  }
+  return plan;
+}
+
+export function requestedSlideCount(brief) {
+  const match = brief.match(/(?:^|\s)(\d{1,2})[- ]?slide\b|(?:^|\s)(\d{1,2})[- ]?bild\b/i);
+  const count = Number(match?.[1] ?? match?.[2]);
+  if (count >= 3 && count <= 30) return count;
+  const swedish = { tre: 3, fyra: 4, fem: 5, sex: 6, sju: 7, åtta: 8, nio: 9, tio: 10, elva: 11, tolv: 12 };
+  const words = brief.toLowerCase().match(/\b(tre|fyra|fem|sex|sju|åtta|nio|tio|elva|tolv)[ -]?(?:bilder|bilders|bild)\b/);
+  return words ? swedish[words[1]] : null;
+}
+
+async function planIncrementally(model, brief, count, onCall) {
+  const receipts = [];
+  const outlineSystem = `You are a professional presentation strategist. Return only a compact JSON object with title, audience, purpose, language (en or sv), visualStyle, narrative, slides. Each slide needs id, title, message, layout. Exactly ${count ?? '6 to 10'} slides. The first is cover and last is closing. Choose layouts from: ${[...layouts].join(', ')}. Select each layout for the communication task, not by rotation. Write titles and messages as useful audience-facing claims, decisions or questions. Never say a diagram is editable, describe what a chart shows, mention speaker notes, or repeat the layout name as the takeaway. For Swedish, write natural Swedish in every audience-facing field. Avoid repeating a conclusion across slides. Do not include points, notes, chart data or sources yet. Do not make up factual statistics or guarantees.`;
+  let outline;
+  let outlineError = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const outlineResult = await model.complete([{ role: 'system', content: outlineSystem }, { role: 'user', content: `${brief}${outlineError ? `\nPrior outline failed: ${outlineError}. Remove every unsupported numeric claim from slide titles and messages. Return a new complete outline.` : ''}` }], { maxTokens: 3200, temperature: 0.2 });
+    onCall?.({ stage: 'outline', attempt: attempt + 1, content: outlineResult.content, receipt: outlineResult.receipt });
+    receipts.push({ stage: 'outline', ...outlineResult.receipt });
+    try {
+      outline = parseModelJson(outlineResult.content);
+      if (!Array.isArray(outline.slides)) throw new Error('outline has no slides');
+      for (const slide of outline.slides) {
+        const unsupported = unqualifiedNumber(slide, brief);
+        if (unsupported) throw new Error(`unsupported number in outline: ${unsupported}`);
+      }
+      break;
+    } catch (error) {
+      outlineError = error.message;
+      if (attempt === 2) throw error;
+    }
+  }
+  for (const key of ['title', 'audience', 'purpose', 'language', 'visualStyle', 'narrative']) text(outline[key], `outline.${key}`, 1000);
+  if (!Array.isArray(outline.slides) || outline.slides.length < 3 || outline.slides.length > 30 || (count && outline.slides.length !== count)) throw new Error(`Studio model outline has ${outline.slides?.length ?? 0} slides; expected ${count ?? '3–30'}`);
+  for (const [index, slide] of outline.slides.entries()) {
+    slide.id = slug(slide.id ?? `slide-${index + 1}`) || `slide-${index + 1}`;
+    if (!layouts.has(slide.layout)) throw new Error(`Studio model outline slide ${slide.id} has unsupported layout ${slide.layout}`);
+    text(slide.title, `${slide.id}.title`, 240); text(slide.message, `${slide.id}.message`, 500);
+  }
+  const slides = [];
+  for (const [index, slide] of outline.slides.entries()) {
+    const system = `You are the content editor for one slide of a coherent presentation. Return only JSON with points (array of 0–6 concise strings), notes (specific helpful speaker notes as one string), sources (array of exact source labels or URLs actually supplied in the brief, otherwise empty). Points add evidence, implications or actions; they do not restate the title or message. Notes may guide the presenter but audience-facing fields must never mention editability, presentation mechanics, diagram/chart descriptions or speaker notes. Use the outline language consistently in titles, labels, points and notes. A chart's message must state the analytical takeaway, not "chart comparing X and Y". Optional fields only when truly useful: diagram:{nodes:[2–6 short strings]}, table:[[strings]] with 2–8 rows, chart:{type:"bar|line|doughnut",labels:[strings],values:[numbers],unit:string} only with real supplied data and a source, visualPrompt:string for a photograph or illustration that materially helps. Photo layouts require a concrete visualPrompt, and text remains native PowerPoint text over the image. If the original brief explicitly requests an illustration or photo, provide a concrete visualPrompt on the cover or most suitable editorial slide. For comparison slides include comparison:{leftLabel:string,leftPoints:string[],rightLabel:string,rightPoints:string[]}; compare two real alternatives, not unrelated features. For architecture/process/timeline/roadmap slides include diagram. For table/risk slides include table. For cover/closing slides focus on message. Do not invent a source, number, guarantee or quotation. Do not invent timeline lengths or success metrics; if useful, call them proposed targets. No markdown.`;
+    const user = `Original brief: ${brief}\nNarrative: ${outline.narrative}\nSlide ${index + 1} of ${outline.slides.length}: ${JSON.stringify(slide)}\nPrevious slide titles: ${slides.map(item => item.title).join('; ')}`;
+    let detail;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const guidance = detail?.error?.includes('unsupported number')
+        ? 'The previous response invented a numeric quantity. Remove all unsourced quantities, including from speaker notes. Use qualitative wording throughout. Do not copy the previous response.'
+        : `Previous response was invalid: ${detail?.error}. Return only required JSON fields.`;
+      const response = await model.complete([{ role: 'system', content: system }, { role: 'user', content: attempt ? `${user}\n${guidance}` : user }], { maxTokens: 1600, temperature: 0.2 });
+      onCall?.({ stage: 'slide-detail', slideId: slide.id, attempt: attempt + 1, content: response.content, receipt: response.receipt });
+      receipts.push({ stage: 'slide-detail', slideId: slide.id, ...response.receipt });
+      try {
+        detail = parseModelJson(response.content);
+        if (detail.slide && typeof detail.slide === 'object') detail = detail.slide;
+        if (detail.id !== undefined && slug(detail.id) !== slide.id) throw new Error(`Slide detail id ${detail.id} does not match requested ${slide.id}`);
+        detail.points = detail.points ?? detail.bullets ?? [];
+        detail.notes = detail.notes ?? detail.speakerNotes ?? detail.speaker_notes;
+        if (Array.isArray(detail.notes)) detail.notes = detail.notes.filter(item => typeof item === 'string').join('\n');
+        detail.sources = detail.sources ?? [];
+        if (!['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout)) delete detail.diagram;
+        if (!['table', 'risk'].includes(slide.layout)) delete detail.table;
+        if (slide.layout !== 'chart') delete detail.chart;
+        if (slide.layout !== 'comparison') delete detail.comparison;
+        if (typeof detail.visualPrompt !== 'string' || !detail.visualPrompt.trim()) delete detail.visualPrompt;
+        if (!Array.isArray(detail.points) || typeof detail.notes !== 'string' || !detail.notes.trim() || !Array.isArray(detail.sources)) throw new Error(`Slide ${slide.id} detail needs points, notes and sources`);
+        if (detail.sources.some(source => typeof source !== 'string' || !sourceIsGrounded(source, brief))) throw new Error(`Slide ${slide.id} cites a source absent from the user brief`);
+        if (['table', 'risk'].includes(slide.layout) && !detail.table) throw new Error(`${slide.layout} slide needs a native table`);
+        if (slide.layout === 'chart' && !detail.chart) throw new Error('Chart slide needs sourced native chart data');
+        if (slide.layout === 'comparison' && !detail.comparison) throw new Error('Comparison slide needs two explicit alternatives');
+        if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout) && !detail.diagram?.nodes) throw new Error(`${slide.layout} slide needs diagram nodes`);
+        const candidate = { ...slide, ...detail, id: slide.id, title: slide.title, message: slide.message };
+        if (!chartValuesGrounded(candidate, brief)) throw new Error(`Slide ${slide.id} chart contains numbers not supplied in the brief`);
+        const unsupported = unqualifiedNumber(candidate, brief);
+        if (unsupported) throw new Error(`Slide ${slide.id} contains unsupported number: ${unsupported}`);
+        validatePlan({ ...outline, slides: [slide, slide, candidate].map((s, i) => ({ ...s, id: `check-${i}`, layout: i === 2 ? s.layout : 'editorial', points: s.points ?? [], notes: s.notes ?? 'Speaker note pending.', sources: s.sources ?? [] })) });
+        detail = candidate;
+        break;
+      } catch (error) { detail = { error: error.message }; if (attempt === 2) throw error; }
+    }
+    slides.push(detail);
+  }
+  const plan = validatePlan({ ...outline, slides }, count);
+  if (plan.slides.some(slide => !chartValuesGrounded(slide, brief))) throw new Error('Generated chart contains numbers not supplied in the brief');
+  return { plan, receipt: { provider: receipts[0]?.provider, model: receipts[0]?.model, endpoint: receipts[0]?.endpoint, calls: receipts } };
+}
+
+async function reviseIncrementally(model, brief, previousPlan, revision, onCall, affectedIds) {
+  let slideIds = affectedIds;
+  const receipts = [];
+  if (!slideIds?.length) {
+    const selection = await model.complete([{ role: 'system', content: 'You are a presentation revision editor. Return only JSON {"slideIds":["existing-id",...]}. Select only slides that actually need content changes for the user request. Keep unchanged slides out of the list.' },
+      { role: 'user', content: `Revision request: ${revision}\nExisting slides: ${JSON.stringify(previousPlan.slides.map(slide => ({ id: slide.id, title: slide.title, message: slide.message, layout: slide.layout })))}` }], { maxTokens: 700, temperature: 0 });
+    onCall?.({ stage: 'revision-selection', content: selection.content, receipt: selection.receipt });
+    receipts.push({ stage: 'revision-selection', ...selection.receipt });
+    slideIds = parseModelJson(selection.content).slideIds;
+  }
+  if (!Array.isArray(slideIds) || !slideIds.length || slideIds.some(id => !previousPlan.slides.some(slide => slide.id === id))) throw new Error('Studio revision did not identify valid existing slide IDs');
+  const slides = previousPlan.slides.map(slide => ({ ...slide }));
+  for (const id of [...new Set(slideIds)]) {
+    const index = slides.findIndex(slide => slide.id === id);
+    const original = slides[index];
+    let errorText = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const response = await model.complete([{ role: 'system', content: `You are a professional presentation editor. Return only a complete JSON slide object with the SAME id. Preserve fields not affected by the revision, including source citations and editable diagram/table/chart data. visualPrompt is only for a photograph or illustration, never a layout edit; set visualPrompt:null to remove a bad one. Fields: id,title,message,layout,points,notes,sources and any relevant diagram/table/chart/comparison/visualPrompt. A comparison layout must include comparison:{leftLabel,leftPoints,rightLabel,rightPoints} with two genuine alternatives. Do not invent facts, sources, timeline lengths or numerical targets. The original user brief governs factual content.` },
+        { role: 'user', content: `Original brief: ${brief}\nRevision request: ${revision}\nSlide to revise: ${JSON.stringify(original)}\nNeighboring slide titles: ${previousPlan.slides.map(s => s.title).join('; ')}${errorText ? `\nPrior response failed validation. ${/unsupported number|source|citation/i.test(errorText) ? 'Remove unsupported quantities and sources entirely; use only the original brief for factual content.' : errorText} Return a corrected complete slide.` : ''}` }], { maxTokens: 3500, temperature: 0.1 });
+      onCall?.({ stage: 'revision-slide', slideId: id, attempt: attempt + 1, content: response.content, receipt: response.receipt });
+      receipts.push({ stage: 'revision-slide', slideId: id, ...response.receipt });
+      try {
+        const update = parseModelJson(response.content);
+        const candidate = { ...original, ...(update.slide ?? update), id };
+        if (candidate.visualPrompt === null) delete candidate.visualPrompt;
+        if (Array.isArray(candidate.notes)) candidate.notes = candidate.notes.filter(item => typeof item === 'string').join('\n');
+        if (candidate.layout === 'comparison' && !candidate.comparison) throw new Error('comparison layout requires two explicit alternatives');
+        if (!chartValuesGrounded(candidate, brief)) throw new Error('chart values absent from original brief');
+        const unsupported = unqualifiedNumber(candidate, brief);
+        if (unsupported) throw new Error(`unsupported number: ${unsupported}`);
+        const probe = [0, 1, 2].map(i => ({ ...candidate, id: `check-${i}` }));
+        validatePlan({ ...previousPlan, slides: probe }, 3);
+        slides[index] = candidate;
+        break;
+      } catch (error) { errorText = error.message; if (attempt === 2) throw error; }
+    }
+  }
+  const plan = validatePlan({ ...previousPlan, slides }, previousPlan.slides.length);
+  if (plan.slides.some(slide => !chartValuesGrounded(slide, brief))) throw new Error('Revised chart contains numbers not supplied in the brief');
+  if (plan.slides.some(slide => slide.sources?.some(source => !sourceIsGrounded(source, brief)))) throw new Error('Revised plan cites a source absent from the user brief');
+  return { plan, receipt: { provider: receipts[0]?.provider, model: receipts[0]?.model, endpoint: receipts[0]?.endpoint, calls: receipts, revisedSlideIds: [...new Set(slideIds)] } };
+}
+
+export async function planPresentation(model, brief, { previousPlan, revision, onCall, affectedIds } = {}) {
+  const count = previousPlan ? previousPlan.slides.length : requestedSlideCount(brief);
+  if (!previousPlan) return planIncrementally(model, brief, count, onCall);
+  if (affectedIds?.length || !/\b(?:add|insert|remove|delete|split|merge)\s+(?:a\s+|the\s+)?(?:slide|slides|bild|bilder)\b/i.test(revision)) return reviseIncrementally(model, brief, previousPlan, revision, onCall, affectedIds);
+  const system = `You are Spockify Studio's professional presentation director. Return ONLY a JSON object. Build a coherent narrative for the requested audience, purpose, language and tone. This is a new presentation, not a replay of any sample. Select layout per slide for its message. Avoid repetitive card grids. Make titles assertive, precise and short. Provide useful speaker notes. Never invent sources or numerical data. If a number cannot be verified from supplied source material, omit it or label it explicitly illustrative. Charts require actual supplied source references. Output keys: title, audience, purpose, language (en or sv), visualStyle, narrative, slides. Each slide: id, title, message, layout, points (0-6 short strings), notes, sources (array), optional chart {type:bar|line|doughnut, labels:string[], values:number[], unit:string}, optional table (2-8 rows of 2-4 strings), optional diagram {nodes:string[]}, optional visualPrompt. Layouts: ${[...layouts].join(', ')}. Prefer visualPrompt only when a genuine image would improve this slide. Ensure architectural/technical slides use diagram, process/roadmap slides use diagram or concise points, analytical slides use sourced chart or table. Use plain JSON, no markdown.`;
+  const user = previousPlan
+    ? `Original request:\n${brief}\n\nExisting plan JSON:\n${JSON.stringify(previousPlan)}\n\nRevise it according to this instruction: ${revision}\nPreserve slide IDs and unchanged slide content unless the revision requires changes. Keep the same slide count unless explicitly requested.`
+    : `Presentation request:\n${brief}\n${count ? `Exactly ${count} slides.` : 'Choose 6–10 slides unless the brief implies a different suitable count.'}`;
+  const receipts = [];
+  let prompt = user;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = await model.complete([{ role: 'system', content: system }, { role: 'user', content: prompt }], { maxTokens: 14000 });
+    onCall?.({ stage: 'revision-plan', attempt: attempt + 1, content: result.content, receipt: result.receipt });
+    receipts.push(result.receipt);
+    try {
+      const plan = validatePlan(parseModelJson(result.content), count);
+      if (plan.slides.some(slide => !chartValuesGrounded(slide, brief))) throw new Error('Revised chart contains numbers not supplied in the brief');
+      if (plan.slides.some(slide => slide.sources?.some(source => !sourceIsGrounded(source, brief)))) throw new Error('Revised plan cites a source absent from the user brief');
+      return { plan, receipt: { ...result.receipt, attempts: receipts } };
+    }
+    catch (error) {
+      if (attempt === 2) throw error;
+      prompt = `${user}\n\nYour previous JSON failed validation: ${error.message}. Correct only the JSON structure and constraints. Previous JSON:\n${result.content.slice(0, 50000)}`;
+    }
+  }
+}

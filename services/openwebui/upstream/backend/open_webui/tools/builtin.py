@@ -31,6 +31,7 @@ from open_webui.routers.images import (
     image_edits,
     image_generations,
 )
+from open_webui.routers.studio import forward as _studio_forward
 from open_webui.routers.memories import (
     AddMemoryForm,
     MemoryUpdateModel,
@@ -281,6 +282,80 @@ async def fetch_url(
 # =============================================================================
 # IMAGE GENERATION TOOLS
 # =============================================================================
+
+
+async def _studio_wait(job_id: str, user_id: str, target_version: int, event_emitter=None) -> str:
+    last_event = None
+    deadline = time.monotonic() + 900
+    while time.monotonic() < deadline:
+        state = await _studio_forward('GET', f'/jobs/{job_id}', user_id)
+        if state.get('version') != target_version:
+            await asyncio.sleep(2)
+            continue
+        event = state.get('events', [])[-1] if state.get('events') else None
+        marker = json.dumps(event, sort_keys=True) if event else state.get('stage')
+        if event_emitter and marker != last_event:
+            last_event = marker
+            await event_emitter({'type': 'status', 'data': {
+                'action': 'studio_presentation',
+                'description': str(state.get('stage', 'Preparing presentation')).replace('-', ' ').capitalize(),
+                'done': state.get('status') in ('accepted', 'partial', 'failed', 'interrupted'),
+            }})
+        if state.get('status') in ('accepted', 'partial', 'failed', 'interrupted'):
+            if state['status'] in ('failed', 'interrupted'):
+                return json.dumps({'job_id': job_id, 'status': state['status'], 'stage': state.get('stage'), 'limitations': state.get('limitations', [])})
+            return json.dumps({
+                'job_id': job_id, 'status': state['status'], 'accepted': state.get('accepted', False),
+                'pptx_url': f'/api/v1/studio/jobs/{job_id}/files/pptx',
+                'pdf_url': f'/api/v1/studio/jobs/{job_id}/files/pdf',
+                'limitations': state.get('limitations', []),
+            }, ensure_ascii=False)
+        await asyncio.sleep(2)
+    return json.dumps({'job_id': job_id, 'status': 'running', 'message': 'Studio continues in the background. Check the job with the Studio API.'})
+
+
+async def create_presentation(
+    brief: str,
+    __user__: dict = None,
+    __event_emitter__: callable = None,
+) -> str:
+    """Create an editable professional PowerPoint from an ordinary presentation brief.
+
+    :param brief: Audience, purpose, subject, language, slide count and visual or source requirements
+    :return: JSON containing the project ID, PPTX and PDF download links, and review status
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        created = await _studio_forward('POST', '/jobs', user_id, {'brief': brief})
+        return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
+    except Exception as error:
+        log.warning('Studio create failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def revise_presentation(
+    job_id: str,
+    request: str,
+    __user__: dict = None,
+    __event_emitter__: callable = None,
+) -> str:
+    """Revise a Studio PowerPoint project created in this conversation.
+
+    :param job_id: Studio project ID returned by create_presentation
+    :param request: Natural-language changes to the existing presentation
+    :return: JSON containing updated PPTX/PDF links and review status
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': request})
+        return await _studio_wait(created['id'], user_id, created['version'], __event_emitter__)
+    except Exception as error:
+        log.warning('Studio revision failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
 
 
 async def generate_image(

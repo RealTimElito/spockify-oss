@@ -24,6 +24,7 @@
     "@spockify/ide-client": "file:../spockify-ide-client",
     "@spockify/harness": "file:../spockify-harness",
     "@spockify/harness-host": "file:../spockify-harness-host",
+    "@spockify/presentation": "file:../spockify-presentation",
     "fast-glob": "^3.3.3",
     "ignore": "^7.0.5"
   },

@@ -23,6 +23,10 @@ import { registerCliTools } from '../agent/tools';
 import { registerEvalTools, rememberOperatorTargets } from '../pentestEval/tools';
 import { isAllowAll } from '../pentestEval/execAllow';
 import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
+import { spawn } from 'node:child_process';
+import { liteLlmBaseForApi } from '../config';
 import { buildAgentPrompt, loadScopeBrief } from '../pentestEval/prompt';
 import { enforceObedience } from '../pentestEval/obey';
 import { appendEvalActivity, clearEvalThoughts, logEvalOperator, noteEvalThought, setEvalActivityDir } from '../pentestEval/activity';
@@ -165,6 +169,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
   let scroll = 0; // lines from bottom (0 = pinned to end)
   let modal: Modal = null;
   let running = false;
+  let studioProjectDir = '';
   let shouldExit = false;
   let frame: Frame | null = null;
   let dirty = true;
@@ -640,7 +645,7 @@ export async function runTui(opts: TuiOptions): Promise<void> {
         kind: 'system',
         text: evalProfile
           ? 'Commands: /help · /tools · /think · /scope · /score · /findings · /done · /report · /expand · /approve · /kill · /clear · /exit · click model or think in the sidebar'
-          : 'Commands: /help · /tools · /think · /settings · /clear · /revoke · /exit · or click model/mode/perm/think',
+          : 'Commands: /studio <brief> · /studio revise <request> · /studio rebuild · /studio open PATH · /studio status · /help · /tools · /think · /settings · /clear · /revoke · /exit',
       });
       return;
     }
@@ -666,6 +671,60 @@ export async function runTui(opts: TuiOptions): Promise<void> {
       userPinnedThink = true;
       pushLog({ kind: 'system', text: `Thinking → ${thinkingModeLabel(thinking)}` });
       markDirty();
+      return;
+    }
+    if (!evalProfile && (text === '/studio' || text.startsWith('/studio '))) {
+      input = '';
+      const request = text.slice('/studio'.length).trim();
+      if (!request || request === 'help') {
+        pushLog({ kind: 'system', text: 'Studio: /studio <natural-language brief> creates an editable PPTX and PDF. /studio revise <request> revises the last project. /studio rebuild renders the saved plan with the current layout engine. /studio open <project-dir> selects an existing project. /studio status shows its path.' });
+        return;
+      }
+      if (request === 'status') {
+        pushLog({ kind: 'system', text: studioProjectDir || 'No Studio project selected in this TUI session.' });
+        return;
+      }
+      if (request.startsWith('open ')) {
+        const candidate = path.resolve(request.slice(5).trim());
+        if (!fs.existsSync(path.join(candidate, 'project.json'))) pushLog({ kind: 'error', text: `No Studio project at ${candidate}` });
+        else { studioProjectDir = candidate; pushLog({ kind: 'system', text: `Studio project → ${candidate}` }); }
+        return;
+      }
+      const isRevision = request.startsWith('revise ');
+      const isRebuild = request === 'rebuild';
+      if ((isRevision || isRebuild) && !studioProjectDir) {
+        pushLog({ kind: 'error', text: 'Create a Studio presentation or use /studio open <project-dir> first.' });
+        return;
+      }
+      const brief = isRevision ? request.slice(7).trim() : request;
+      if (!isRebuild && brief.length < (isRevision ? 3 : 20)) {
+        pushLog({ kind: 'error', text: 'Studio needs a descriptive presentation brief or revision request.' });
+        return;
+      }
+      const projectDir = isRevision || isRebuild ? studioProjectDir : path.join(os.homedir(), '.local', 'share', 'spockify', 'studio', `${Date.now()}-${brief.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`);
+      const script = path.join(path.dirname(require.resolve('@spockify/presentation/package.json')), 'src', 'cli.mjs');
+      const directOllama = /:11434\/?$/.test(sessionBaseUrl);
+      const base = directOllama ? sessionBaseUrl : liteLlmBaseForApi(sessionBaseUrl);
+      const args = isRebuild ? ['rebuild', projectDir] : isRevision ? ['revise', projectDir, brief] : ['create', brief, projectDir];
+      args.push('--base-url', base, '--model', apiModel, '--transport', directOllama ? 'ollama' : 'openai');
+      running = true;
+      markDirty();
+      pushLog({ kind: 'system', text: `Studio project: ${projectDir}` });
+      try {
+        let output = '';
+        await new Promise<void>((resolve, reject) => {
+          const child = spawn(process.execPath, [script, ...args], { cwd: opts.cwd, env: { ...process.env, SPOCKIFY_API_KEY: sessionApiKey }, stdio: ['ignore', 'pipe', 'pipe'] });
+          child.stdout.on('data', chunk => { output += String(chunk); });
+          child.stderr.on('data', chunk => { for (const line of String(chunk).split('\n')) if (line.trim()) pushLog({ kind: 'system', text: line.trim().slice(0, 900) }); markDirty(); });
+          child.once('error', reject);
+          child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Studio exited with status ${code}`)));
+        });
+        const result = JSON.parse(output);
+        studioProjectDir = projectDir;
+        pushLog({ kind: 'system', text: `Studio ${result.status}. Editable PPTX: ${result.pptxFile}. PDF: ${result.pdfFile}. Project: ${result.projectFile}` });
+      } catch (error) {
+        pushLog({ kind: 'error', text: `Studio failed: ${error instanceof Error ? error.message : String(error)}. Check the project's state.json for the exact failed stage.` });
+      } finally { running = false; markDirty(); }
       return;
     }
     if (evalProfile && (text === '/scope' || text.startsWith('/scope '))) {

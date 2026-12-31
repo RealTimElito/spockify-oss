@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { validatePlan, planPresentation, requestedSlideCount } from '../src/planner.mjs';
+import { compilePlan } from '../src/layout.mjs';
+import { audienceCopyIssues, deterministicReview } from '../src/review.mjs';
+import { runStudio } from '../src/workflow.mjs';
+import { createStudioServer } from '../src/server.mjs';
+
+const slide = (id, layout, extra = {}) => ({ id, title: `${id} headline`, message: `${id} explains a decision`, layout,
+  points: ['First implication', 'Second implication'], notes: `Explain ${id} with context.`, sources: [], ...extra });
+const plan = slides => ({ title: 'Distinct brief', audience: 'Executives', purpose: 'Decide a path',
+  language: 'en', visualStyle: 'Scandinavian minimalism', narrative: 'Situation to decision', slides });
+
+test('model plan compiles content-selected layouts into editable native objects', () => {
+  const p = validatePlan(plan([
+    slide('opening', 'cover'),
+    slide('system', 'architecture', { diagram: { nodes: ['Input', 'Review', 'Output'] } }),
+    slide('evidence', 'chart', { chart: { type: 'bar', labels: ['A', 'B'], values: [2, 4], unit: 'Illustrative units' }, sources: ['Fictional test data supplied in brief'] }),
+    slide('decision', 'closing'),
+  ]));
+  const { spec } = compilePlan(p);
+  assert.equal(spec.slides.length, 4);
+  assert.ok(spec.slides[1].objects.some(object => object.kind === 'diagram'));
+  assert.ok(spec.slides[2].objects.some(object => object.kind === 'chart'));
+  assert.ok(spec.slides[2].objects.some(object => object.text?.startsWith('Source:')));
+  assert.equal(spec.theme.name, 'nordic');
+  assert.deepEqual(deterministicReview(p, spec, { slideCount: 4, noteCount: 4 }).filter(x => x.severity === 'critical'), []);
+});
+
+test('a different research plan yields a native risk table and editorial composition', () => {
+  const p = validatePlan(plan([
+    slide('question', 'cover'),
+    slide('findings', 'editorial'),
+    slide('risks', 'risk', { table: [['Risk', 'Response'], ['Delay', 'Stage rollout']] }),
+    slide('answer', 'closing'),
+  ]));
+  const { spec } = compilePlan(p);
+  assert.ok(spec.slides[2].objects.some(object => object.kind === 'table'));
+  assert.ok(spec.slides[1].objects.some(object => object.id.includes('editorial-rule')));
+  assert.equal(spec.slides.some(s => s.objects.some(o => o.kind === 'image')), false);
+});
+
+test('image-led and case-study layouts retain native text and report missing imagery', () => {
+  const p = validatePlan(plan([
+    slide('opening', 'photo', { visualPrompt: 'Original photograph of a public library reading room' }),
+    slide('example', 'case-study'),
+    slide('decision', 'closing'),
+  ]));
+  const absent = compilePlan(p);
+  assert.deepEqual(absent.missingAssets, ['opening']);
+  assert.ok(absent.spec.slides[0].objects.some(object => object.kind === 'text' && object.text === p.slides[0].title));
+  const exampleDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../examples');
+  const supplied = compilePlan(p, { specDir: exampleDir, assets: { opening: 'assets/constellation.svg' } });
+  assert.deepEqual(supplied.missingAssets, []);
+  assert.ok(supplied.spec.slides[0].objects.some(object => object.kind === 'image' && object.box.w === 13.333));
+  assert.ok(supplied.spec.slides[1].objects.some(object => object.id.includes('case-message')));
+});
+
+test('sourced chart data and slide count are enforced', () => {
+  assert.throws(() => validatePlan(plan([slide('a', 'cover'), slide('b', 'chart', { chart: { type: 'bar', labels: ['A', 'B'], values: [1, 2], unit: 'units' } }), slide('c', 'closing')])), /visible source/);
+  assert.throws(() => validatePlan(plan([slide('a', 'cover'), slide('b', 'editorial'), slide('c', 'closing')]), 5), /brief requested 5/);
+  assert.throws(() => validatePlan(plan([slide('a', 'cover', { visualPrompt: 'Remove left-side colored bar to prevent text clipping.' }), slide('b', 'editorial'), slide('c', 'closing')])), /layout edit, not image content/);
+});
+
+test('Swedish written slide counts are respected', () => {
+  assert.equal(requestedSlideCount('Skapa en sexbilder lång presentation.'), 6);
+});
+
+test('known audience-copy defects are flagged and Swedish renderer labels are localized', () => {
+  const swedish = validatePlan({ ...plan([
+    slide('opening', 'cover'),
+    slide('pilot', 'roadmap', { title: 'Pilotplan – Färdplan och stödanteckningar', message: 'Piloten prövar driftsmodellen', diagram: { nodes: ['Förberedelse', 'Test', 'Beslut'] }, sources: ['Fiktivt underlag'] }),
+    slide('source', 'closing', { title: 'Source', message: 'Underlaget avgränsar rekommendationen' }),
+  ]), language: 'sv' });
+  const issues = audienceCopyIssues(swedish);
+  assert.ok(issues.some(issue => issue.slideId === 'pilot' && issue.problem.includes('stödanteckningar')));
+  assert.ok(issues.some(issue => issue.slideId === 'source' && issue.problem.includes('English section title')));
+  const { spec } = compilePlan(swedish);
+  assert.equal(spec.slides[1].section, null);
+  assert.ok(spec.slides[1].objects.some(object => object.text === 'GENOMFÖRANDE'));
+  assert.ok(spec.slides[1].objects.some(object => object.text?.startsWith('Källa:')));
+
+  const english = plan([
+    slide('opening', 'cover'),
+    slide('system', 'architecture', { message: 'Editable diagram showing sensor nodes and gateways', diagram: { nodes: ['Sensor', 'Gateway'] } }),
+    slide('decision', 'closing', { message: 'Guarantees security and compliance' }),
+  ]);
+  const englishIssues = audienceCopyIssues(english);
+  assert.ok(englishIssues.some(issue => issue.slideId === 'system' && issue.problem.includes('describes the presentation')));
+  assert.ok(englishIssues.some(issue => issue.slideId === 'decision' && issue.problem.includes('unqualified guarantee')));
+});
+
+test('unsupported numbers are flagged before acceptance', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'summary', { points: ['Success improves by 30%'] }), slide('c', 'closing')]));
+  const { spec } = compilePlan(p);
+  const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 }, 'Create a presentation about a fictional program.');
+  assert.ok(issues.some(issue => issue.severity === 'major' && issue.problem.includes('30%')));
+});
+
+test('four-row comparisons keep native text clear of the conclusion line', () => {
+  assert.throws(() => validatePlan(plan([slide('a', 'cover'), slide('b', 'comparison'), slide('c', 'closing')])), /two explicit alternatives/);
+  const c = { leftLabel: 'Option A', leftPoints: ['One', 'Two', 'Three', 'Four'], rightLabel: 'Option B', rightPoints: ['Five', 'Six', 'Seven', 'Eight'] };
+  const p = validatePlan(plan([slide('a', 'cover', { sources: ['example.test'] }), slide('b', 'comparison', { comparison: c, sources: ['example.test'] }), slide('c', 'closing')]));
+  const { spec } = compilePlan(p);
+  const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 });
+  assert.equal(issues.filter(issue => issue.severity === 'major' && issue.problem.includes('overlaps')).length, 0);
+  const divider = spec.slides[1].objects.find(object => object.id.includes('comparison-divider'));
+  const conclusion = spec.slides[1].objects.find(object => object.id.includes('comparison-message'));
+  assert.ok(divider.box.y + divider.box.h < conclusion.box.y);
+  assert.ok(spec.slides[0].objects.some(object => object.kind === 'text' && object.text.includes('Source: example.test')));
+  assert.ok(spec.slides[1].objects.some(object => object.kind === 'text' && object.text.includes('Source: example.test')));
+});
+
+test('model chart values must come from the supplied brief', async () => {
+  const p = plan([slide('a', 'cover'), slide('b', 'chart', { chart: { type: 'bar', labels: ['A', 'B'], values: [10, 99], unit: 'units' }, sources: ['Source: example.test'] }), slide('c', 'closing')]);
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const slideId = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/)?.[1];
+    const item = slideId ? p.slides.find(s => s.id === JSON.parse(slideId).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: item.sources, chart: item.chart } : p), receipt: { model: 'test' } };
+  } };
+  await assert.rejects(planPresentation(fake, 'Create a presentation with values 10 and 20. Source: example.test'), /chart contains numbers not supplied/);
+});
+
+test('supplied decimal facts remain whole during numerical grounding', async () => {
+  const p = plan([slide('a', 'cover'), slide('b', 'editorial', { message: 'Mercury has a semimajor axis of 57.9 million km.' }), slide('c', 'closing')]);
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: 'The source rounds this value to 57.9 million km.', sources: item.sources } : p), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Mercury has a semimajor axis of 57.9 million km.');
+  assert.equal(result.plan.slides[1].message, 'Mercury has a semimajor axis of 57.9 million km.');
+});
+
+test('unsupported numerical claims in the outline trigger a corrected outline', async () => {
+  const good = plan([slide('a', 'cover'), slide('b', 'editorial'), slide('c', 'closing')]);
+  const bad = structuredClone(good);
+  bad.slides[0].message = 'Support work falls by 30%';
+  let outlines = 0;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? good.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    if (!item) outlines++;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: item.sources } : outlines === 1 ? bad : good), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation about a fictional support program.');
+  assert.equal(outlines, 2);
+  assert.equal(result.plan.slides[0].message, good.slides[0].message);
+});
+
+const renderToolsAvailable = ['libreoffice', 'pdfinfo', 'pdftoppm', 'magick'].every(command => !spawnSync(command, ['--version'], { stdio: 'ignore' }).error);
+
+test('persisted workflow builds, reviews, accepts and versions an editable presentation', { skip: !renderToolsAvailable }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-workflow-'));
+  const basePlan = plan([
+    slide('opening', 'cover'),
+    slide('flow', 'process', { diagram: { nodes: ['Request', 'Validate', 'Deliver'] } }),
+    slide('decision', 'closing'),
+  ]);
+  const model = { complete: async messages => {
+    const system = messages[0].content;
+    const user = messages[1].content;
+    let response;
+    if (system.includes('independent presentation editor') || system.includes('independent presentation proofreader')) response = { issues: [] };
+    else if (system.includes('revision editor')) response = { slideIds: ['decision'] };
+    else if (system.includes('presentation editor') && user.includes('Slide to revise:')) response = { ...basePlan.slides[2], message: 'A clearer action is approved' };
+    else if (system.includes('content editor for one slide')) {
+      const id = JSON.parse(user.match(/Slide \d+ of \d+: (\{[^\n]+\})/)?.[1] ?? '{}').id;
+      const item = basePlan.slides.find(slide => slide.id === id);
+      response = { points: item.points, notes: item.notes, sources: item.sources, diagram: item.diagram };
+    } else response = basePlan;
+    return { content: JSON.stringify(response), receipt: { provider: 'test-double', model: 'fixed-test-response' } };
+  } };
+  const visionModel = { complete: async () => ({ content: JSON.stringify({ issues: [] }), receipt: { provider: 'test-double', model: 'fixed-test-response' } }) };
+  const brief = 'Create a three-slide presentation for a fictional decision flow.';
+  try {
+    const first = await runStudio({ brief, projectDir: root, model, visionModel, visionQualified: true, maxCorrections: 0 });
+    assert.equal(first.status, 'accepted');
+    assert.equal(first.final.checks.slideCount, 3);
+    assert.equal(first.final.visualReviewed, true);
+    assert.ok(fs.existsSync(first.final.pptxFile));
+    const second = await runStudio({ brief, projectDir: root, revision: 'Clarify the decision', model, visionModel, visionQualified: true, maxCorrections: 0 });
+    assert.equal(second.status, 'accepted');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'project.json'), 'utf8')).versions.length, 2);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'versions/0002/plan.json'), 'utf8')).slides[2].message, 'A clearer action is approved');
+    await assert.rejects(runStudio({ brief, projectDir: root, revision: 'Clarify the decision again', model: { complete: async () => { throw new Error('injected planning interruption'); } }, visionModel, visionQualified: true, maxCorrections: 0 }), /injected planning interruption/);
+    const recovered = await runStudio({ brief, projectDir: root, resume: true, model, visionModel, visionQualified: true, maxCorrections: 0 });
+    assert.equal(recovered.status, 'accepted');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'versions/0004/state.json'), 'utf8')).revision, 'Clarify the decision again');
+    const rebuilt = await runStudio({ brief, projectDir: root, rebuild: true, model, visionModel, visionQualified: true, maxCorrections: 0 });
+    assert.equal(rebuilt.status, 'accepted');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'versions/0005/plan.json'), 'utf8')), JSON.parse(fs.readFileSync(path.join(root, 'versions/0004/plan.json'), 'utf8')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Studio job service enforces ownership and delivers the generated PPTX', { skip: !renderToolsAvailable }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-service-'));
+  const p = plan([slide('opening', 'cover'), slide('middle', 'editorial'), slide('decision', 'closing')]);
+  const model = { complete: async messages => {
+    const system = messages[0].content;
+    const user = messages[1].content;
+    if (system.includes('independent presentation')) return { content: '{"issues":[]}', receipt: { model: 'test' } };
+    if (system.includes('revision editor')) return { content: '{"slideIds":["decision"]}', receipt: { model: 'test' } };
+    if (system.includes('presentation editor') && user.includes('Slide to revise:')) return { content: JSON.stringify({ ...p.slides[2], message: 'A refined decision is approved' }), receipt: { model: 'test' } };
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: item.sources } : p), receipt: { model: 'test' } };
+  } };
+  const visionModel = { complete: async () => ({ content: '{"issues":[]}', receipt: { model: 'test' } }) };
+  const server = createStudioServer({ dataDir: root, token: 'test-service-token', model, visionModel, visionQualified: true });
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const headers = { 'x-studio-token': 'test-service-token', 'x-studio-user-id': 'owner', 'content-type': 'application/json' };
+    const created = await fetch(`${base}/jobs`, { method: 'POST', headers, body: JSON.stringify({ brief: 'Create a three-slide fictional decision presentation.' }) });
+    assert.equal(created.status, 202);
+    const { id } = await created.json();
+    assert.equal((await fetch(`${base}/jobs/${id}`, { headers: { ...headers, 'x-studio-user-id': 'other' } })).status, 404);
+    assert.equal((await fetch(`${base}/jobs/${id}/revise`, { method: 'POST', headers: { ...headers, 'x-studio-user-id': 'other' }, body: JSON.stringify({ request: 'Change the title' }) })).status, 404);
+    let status;
+    for (let i = 0; i < 80; i++) {
+      status = await (await fetch(`${base}/jobs/${id}`, { headers })).json();
+      if (['accepted', 'partial', 'failed'].includes(status.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(status.status, 'accepted');
+    const pptx = await fetch(`${base}${status.files.pptx}`, { headers });
+    assert.equal(pptx.status, 200);
+    assert.ok((await pptx.arrayBuffer()).byteLength > 10000);
+    assert.equal((await fetch(`${base}${status.files.pptx}`, { headers: { ...headers, 'x-studio-user-id': 'other' } })).status, 404);
+    const revision = await fetch(`${base}/jobs/${id}/revise`, { method: 'POST', headers, body: JSON.stringify({ request: 'Clarify the decision' }) });
+    assert.equal(revision.status, 202);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    for (let i = 0; i < 80; i++) {
+      status = await (await fetch(`${base}/jobs/${id}`, { headers })).json();
+      if (status.version === 2 && ['accepted', 'partial', 'failed'].includes(status.status)) break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(status.status, 'accepted');
+    assert.equal(status.version, 2);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

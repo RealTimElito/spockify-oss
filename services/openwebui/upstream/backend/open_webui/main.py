@@ -486,6 +486,7 @@ from open_webui.routers import (
     automations,
     calendar,
     cartoon,
+    studio,
     channels,
     chats,
     configs,
@@ -1451,6 +1452,7 @@ app.include_router(pipelines.router, prefix='/api/v1/pipelines', tags=['pipeline
 app.include_router(tasks.router, prefix='/api/v1/tasks', tags=['tasks'])
 app.include_router(images.router, prefix='/api/v1/images', tags=['images'])
 app.include_router(cartoon.router, prefix='/api/v1/cartoon', tags=['cartoon'])
+app.include_router(studio.router, prefix='/api/v1/studio', tags=['studio'])
 
 app.include_router(audio.router, prefix='/api/v1/audio', tags=['audio'])
 app.include_router(retrieval.router, prefix='/api/v1/retrieval', tags=['retrieval'])

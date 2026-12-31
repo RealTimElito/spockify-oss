@@ -1,0 +1,149 @@
+import { validateSpec } from './spec.mjs';
+
+const palettes = {
+  nordic: { background: 'F7F9F8', ink: '17282B', muted: '627478', accent: '006D68', accent2: 'C87843', headFont: 'Aptos Display', bodyFont: 'Aptos' },
+  corporate: { background: 'F7F9FC', ink: '17243A', muted: '60718A', accent: '174F96', accent2: 'D69A3A', headFont: 'Aptos Display', bodyFont: 'Aptos' },
+  technical: { background: 'F5F8FB', ink: '13273A', muted: '5A6F81', accent: '087C96', accent2: 'D96A4C', headFont: 'Aptos Display', bodyFont: 'Aptos' },
+  research: { background: 'FAF9F6', ink: '262E34', muted: '657176', accent: '335B64', accent2: 'B57B45', headFont: 'Aptos Display', bodyFont: 'Aptos' },
+};
+
+export function selectTheme(style) {
+  const s = style.toLowerCase();
+  if (/scandinav|nordic|minimal|skandinav/.test(s)) return { name: 'nordic', ...palettes.nordic };
+  if (/engineer|technical|architecture|teknisk/.test(s)) return { name: 'technical', ...palettes.technical };
+  if (/research|academic|analysis|forskning|data.cent|vetenskap/.test(s)) return { name: 'research', ...palettes.research };
+  return { name: 'corporate', ...palettes.corporate };
+}
+
+const safeId = value => String(value).toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+
+function writer(slide, theme, language) {
+  let serial = 0;
+  let sourceAdded = false;
+  const id = name => `${slide.id}-${safeId(name)}-${++serial}`;
+  const objects = [];
+  const text = (name, value, x, y, w, h, size = 21, extra = {}) => objects.push({ id: id(name), kind: 'text', text: String(value), box: { x, y, w, h }, size, ...extra });
+  const rect = (name, x, y, w, h, fill = theme.accent, extra = {}) => objects.push({ id: id(name), kind: 'shape', shape: 'rect', box: { x, y, w, h }, fill, ...extra });
+  const points = (list, x, y, w, { size = 21, gap = 0.78, limit = 5 } = {}) => list.slice(0, limit).forEach((point, index) => {
+    rect('point-marker', x, y + index * gap + 0.12, 0.09, 0.09);
+    text('point', point, x + 0.25, y + index * gap, w - 0.25, gap - 0.06, size);
+  });
+  const source = ({ y = 6.62, h = 0.42, size = 10.5 } = {}) => {
+    if (!slide.sources?.length || sourceAdded) return;
+    text('sources', `${language === 'sv' ? 'Källa' : 'Source'}: ${slide.sources.join(' · ')}`.slice(0, 250), 0.65, y, 12.0, h, size, { color: theme.muted });
+    sourceAdded = true;
+  };
+  return { objects, text, rect, points, source, id };
+}
+
+function diagram(writer, slide, theme, layout, language) {
+  const labels = slide.diagram?.nodes?.length ? slide.diagram.nodes : slide.points.slice(0, 5);
+  if (labels.length < 2) throw new Error(`Slide ${slide.id} requires at least two diagram stages`);
+  const count = labels.length;
+  const gap = layout === 'architecture' ? 0.42 : 0.35;
+  const width = Math.min(2.4, (11.85 - (count - 1) * gap) / count);
+  const total = count * width + (count - 1) * gap;
+  const left = (13.333 - total) / 2;
+  const y = layout === 'architecture' ? 2.45 : 3.03;
+  const nodes = labels.map((label, index) => ({ id: `step-${index + 1}`, text: label,
+    box: { x: left + index * (width + gap), y, w: width, h: layout === 'architecture' ? 1.3 : 1.15 },
+    fill: theme.background, border: theme.accent, size: count > 4 ? 13 : 16 }));
+  writer.objects.push({ id: writer.id('diagram'), kind: 'diagram', box: { x: left, y, w: total, h: 1.3 }, nodes,
+    edges: nodes.slice(0, -1).map((node, index) => ({ from: node.id, to: nodes[index + 1].id })) });
+  if (layout === 'timeline' || layout === 'roadmap') {
+    writer.text('phase-caption', layout === 'timeline' ? (language === 'sv' ? 'TIDSLINJE' : 'SEQUENCE') : (language === 'sv' ? 'GENOMFÖRANDE' : 'IMPLEMENTATION PATH'), left, 2.38, total, 0.3, 10, { bold: true, color: theme.accent });
+  }
+  writer.text('diagram-message', slide.message, 0.88, 5.1, 11.6, 0.95, 23, { bold: true });
+}
+
+export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
+  const theme = selectTheme(plan.visualStyle);
+  const presentationId = id || safeId(plan.title).slice(0, 60) || 'studio-presentation';
+  const missingAssets = [];
+  const slides = plan.slides.map((slide, index) => {
+    const w = writer(slide, theme, plan.language);
+    const imageAsset = assets[slide.id];
+    const image = (box) => {
+      if (!slide.visualPrompt) return false;
+      if (!imageAsset) { missingAssets.push(slide.id); return false; }
+      w.objects.push({ id: w.id('illustration'), kind: 'image', asset: imageAsset, box, fit: 'crop', altText: slide.visualPrompt });
+      return true;
+    };
+    if (slide.layout === 'cover') {
+      w.rect('cover-stripe', 0.0, 0.0, 0.17, 7.5);
+      const pictured = image({ x: 7.6, y: 0.0, w: 5.73, h: 7.0 });
+      w.text('eyebrow', plan.audience.toUpperCase(), 0.72, 0.7, 6.3, 0.35, 11, { bold: true, color: theme.accent });
+      w.text('headline', slide.title, 0.72, 1.5, pictured ? 6.45 : 11.7, 2.0, 39, { bold: true, valign: 'mid' });
+      w.text('message', slide.message, 0.74, 4.12, pictured ? 5.9 : 10.7, 1.4, 24);
+      w.text('context', plan.purpose, 0.74, 6.22, 6.2, 0.45, 12, { color: theme.muted });
+    } else if (slide.layout === 'photo') {
+      const pictured = image({ x: 0, y: 0, w: 13.333, h: 7.5 });
+      if (!pictured) w.rect('missing-photo-ground', 0, 0, 13.333, 7.5, theme.ink);
+      w.rect('photo-text-ground', 0, 0, 7.65, 7.5, theme.ink, { transparency: pictured ? 8 : 0 });
+      w.rect('photo-accent', 0.7, 1.22, 0.84, 0.075, theme.accent2);
+      w.text('photo-title', slide.title, 0.72, 1.72, 6.25, 1.55, 37, { bold: true, color: 'FFFFFF' });
+      w.text('photo-message', slide.message, 0.74, 3.65, 5.85, 1.65, 24, { color: 'FFFFFF' });
+      if (slide.sources?.length) w.text('photo-sources', `${plan.language === 'sv' ? 'Källa' : 'Source'}: ${slide.sources.join(' · ')}`.slice(0, 220), 0.74, 6.62, 6.1, 0.4, 10.5, { color: 'FFFFFF' });
+    } else if (slide.layout === 'closing') {
+      w.rect('closing-stripe', 0.0, 0.0, 0.17, 7.5);
+      const closingLabel = /^(sources?|källor?)$/i.test(slide.title.trim()) ? slide.title.toUpperCase() : plan.language === 'sv' ? 'REKOMMENDATION' : 'RECOMMENDATION';
+      w.text('recommendation-label', closingLabel, 0.74, 1.05, 7.3, 0.35, 11, { bold: true, color: theme.accent });
+      w.text('conclusion', slide.title, 0.74, 1.85, 11.6, 1.55, 37, { bold: true });
+      w.text('call-to-action', slide.message, 0.74, 4.02, 10.9, 1.35, 25);
+      w.points(slide.points, 0.78, 5.52, 11, { size: 15, gap: 0.42, limit: 2 });
+      w.source();
+    } else if (slide.layout === 'section') {
+      w.rect('section-rule', 0.7, 2.25, 1.25, 0.08);
+      w.text('section-message', slide.message, 0.74, 2.75, 11.6, 2.45, 34, { bold: true });
+    } else if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout)) {
+      diagram(w, slide, theme, slide.layout, plan.language);
+    } else if (slide.layout === 'chart' && slide.chart) {
+      w.objects.push({ id: w.id('chart'), kind: 'chart', chartType: slide.chart.type,
+        series: [{ name: slide.chart.unit, labels: slide.chart.labels, values: slide.chart.values }],
+        box: { x: 0.72, y: 1.85, w: 8.1, h: 4.62 }, altText: `${slide.message}. ${slide.chart.unit}`, showValues: true });
+      w.rect('chart-divider', 9.18, 1.95, 0.035, 4.45, theme.accent);
+      w.text('chart-insight', slide.message, 9.48, 2.12, 3.08, 2.0, 22, { bold: true });
+      w.points(slide.points, 9.48, 4.5, 3.0, { size: 14, gap: 0.72, limit: 2 });
+      w.source();
+    } else if (['table', 'risk'].includes(slide.layout) && slide.table) {
+      w.text('table-message', slide.message, 0.72, 1.72, 11.9, 0.7, 22, { bold: true });
+      w.objects.push({ id: w.id('table'), kind: 'table', rows: slide.table, box: { x: 0.73, y: 2.58, w: 11.88, h: Math.min(3.82, slide.table.length * 0.58) }, fontSize: slide.table.length > 6 ? 12 : 15 });
+      w.source();
+    } else if (slide.layout === 'comparison') {
+      const half = Math.ceil(slide.points.length / 2);
+      const comparison = slide.comparison ?? { leftLabel: slide.points[0] ?? 'CURRENT', leftPoints: slide.points.slice(1, half), rightLabel: slide.points[half] ?? 'FUTURE', rightPoints: slide.points.slice(half + 1) };
+      w.rect('comparison-divider', 6.65, 1.85, 0.03, 4.02, theme.accent);
+      w.text('left-label', comparison.leftLabel, 0.8, 1.9, 5.2, 0.7, 26, { bold: true });
+      w.points(comparison.leftPoints, 0.84, 2.82, 5.3, { size: 17, gap: comparison.leftPoints.length > 3 ? 0.76 : 1.0, limit: 4 });
+      w.text('right-label', comparison.rightLabel, 7.05, 1.9, 5.1, 0.7, 26, { bold: true, color: theme.accent });
+      w.points(comparison.rightPoints, 7.09, 2.82, 5.1, { size: 17, gap: comparison.rightPoints.length > 3 ? 0.76 : 1.0, limit: 4 });
+      w.text('comparison-message', slide.message, 0.8, 6.05, 11.8, 0.58, 18, { bold: true });
+    } else if (slide.layout === 'summary') {
+      w.text('summary-message', slide.message, 0.72, 1.75, 11.6, 1.12, 27, { bold: true });
+      w.points(slide.points, 0.78, 3.2, 11.5, { size: 21, gap: 0.73, limit: 4 });
+    } else if (slide.layout === 'case-study') {
+      w.rect('case-rule', 0.74, 1.78, 0.95, 0.065, theme.accent2);
+      w.text('case-message', slide.message, 0.74, 2.2, 5.5, 2.35, 29, { bold: true });
+      w.rect('case-divider', 6.55, 1.9, 0.03, 4.65, theme.accent);
+      w.points(slide.points, 7.02, 2.18, 5.35, { size: 19, gap: 0.88, limit: 4 });
+      w.source();
+    } else {
+      const pictured = image({ x: 7.45, y: 1.76, w: 5.15, h: 4.7 });
+      const width = pictured ? 6.3 : 11.7;
+      w.text('editorial-message', slide.message, 0.74, 1.86, width, 1.4, 27, { bold: true });
+      w.rect('editorial-rule', 0.74, 3.5, 0.98, 0.055);
+      w.points(slide.points, 0.78, 3.83, width, { size: pictured ? 18 : 20, gap: 0.67, limit: 4 });
+      w.source();
+    }
+    if (slide.layout !== 'photo') w.source(['cover', 'comparison'].includes(slide.layout) ? { y: 6.76, h: 0.24, size: 10 } : undefined);
+    return { id: slide.id, title: slide.title, purpose: slide.message,
+      section: slide.sectionLabel ?? null, layout: slide.layout,
+      background: slide.layout === 'photo' ? theme.ink : undefined,
+      notes: slide.notes, sources: slide.sources ?? [], objects: w.objects };
+  });
+  const spec = { schemaVersion: 1, id: presentationId, title: plan.title, language: plan.language,
+    audience: plan.audience, purpose: plan.purpose, durationMinutes: Math.max(5, Math.min(240, plan.slides.length * 2)),
+    aspectRatio: '16:9', theme, slides };
+  validateSpec(spec, specDir);
+  return { spec, missingAssets };
+}
