@@ -619,6 +619,24 @@ test('revision targeting includes slides that contain uncommon requested terms',
   assert.deepEqual(revisionMatches(p, 'Correct the sunrise and climate claims in every affected slide.'), ['analysis', 'decision']);
 });
 
+test('editorial review receives notes and sources and dismisses claims contradicted by saved slide data', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary', { sources: ['NASA data'] }), slide('decision', 'closing')]);
+  const fake = { complete: async messages => {
+    if (messages[0].content.includes('independent presentation editor')) {
+      assert.match(messages[1].content, /"notes"/);
+      assert.match(messages[1].content, /"sources"/);
+      return { content: JSON.stringify({ issues: [
+        { slideId: 'analysis', severity: 'major', problem: 'Slide lacks speaker notes', change: 'Add notes' },
+        { slideId: 'analysis', severity: 'major', problem: 'NASA source citation is not visible', change: 'Add source' },
+      ] }), receipt: { model: 'test' } };
+    }
+    return { content: '{"issues":[]}', receipt: { model: 'test' } };
+  } };
+  const result = await editorialReview(fake, 'Create a sourced presentation with speaker notes.', p);
+  assert.equal(result.issues.length, 0);
+  assert.equal(result.dismissedIssues.length, 2);
+});
+
 test('revision retries unchanged named claims and removes stale alternate notes', async () => {
   const p = plan([slide('opening', 'cover'), slide('analysis', 'summary', {
     points: ['Orbital period determines sunrise timing.'],

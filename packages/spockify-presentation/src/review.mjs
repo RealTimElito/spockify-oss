@@ -99,7 +99,7 @@ export async function editorialReview(model, brief, plan, onStep = () => {}) {
   const ids = plan.slides.map(slide => slide.id);
   const schema = `Return ONLY JSON {"issues":[{"slideId":"one of the supplied ids","severity":"critical|major|minor","problem":"specific text and finding","change":"concrete correction"}]}. Do not invent problems. If none, return {"issues":[]}.`;
   const overview = await model.complete([{ role: 'system', content: `You are an independent presentation editor. Check the full story for narrative coherence, repeated claims, contradictions, audience fit, language consistency and whether the original request is answered. Titles and messages must make useful audience-facing claims, not explain the slide format. For Swedish, check titles, labels, points and notes for untranslated English and unnatural phrasing. Flag unsupported promises and generic recommendations. ${schema}` },
-    { role: 'user', content: `Original request:\n${brief}\n\nNarrative: ${plan.narrative}\nSlides: ${JSON.stringify(plan.slides.map(slide => ({ id: slide.id, title: slide.title, message: slide.message, layout: slide.layout, points: slide.points, comparison: slide.comparison, chart: slide.chart, table: slide.table, diagram: slide.diagram })))}` }], { maxTokens: 1600, temperature: 0 });
+    { role: 'user', content: `Original request:\n${brief}\n\nNarrative: ${plan.narrative}\nSlides: ${JSON.stringify(plan.slides.map(slide => ({ id: slide.id, title: slide.title, message: slide.message, layout: slide.layout, points: slide.points, notes: slide.notes, sources: slide.sources, comparison: slide.comparison, chart: slide.chart, table: slide.table, diagram: slide.diagram })))}` }], { maxTokens: 1600, temperature: 0 });
   receipts.push({ scope: 'narrative', ...overview.receipt });
   issues.push(...parseIssues(overview.content, ids, 'editorial narrative'));
   onStep('narrative');
@@ -111,12 +111,23 @@ export async function editorialReview(model, brief, plan, onStep = () => {}) {
     onStep(slide.id);
   }
   const chartSlideIds = plan.slides.filter(slide => slide.layout === 'chart' && slide.chart).map(slide => slide.id);
+  const contradictedIssues = issues.filter(issue => {
+    const slide = plan.slides.find(item => item.id === issue.slideId);
+    if (!slide) return false;
+    if (slide.notes?.trim() && /\b(?:lacks|missing|no|absent)\b[^.!?]{0,40}\bspeaker notes\b|\bspeaker notes\b[^.!?]{0,40}\b(?:missing|absent)\b/i.test(issue.problem)) return true;
+    return Boolean(slide.sources?.length && /\b(?:citation|source)\b/i.test(issue.problem)
+      && /\b(?:lacks|missing|not visible|not displayed|only in (?:the )?notes)\b/i.test(issue.problem)
+      && !/\b(?:wrong|incorrect|truncated|mismatched|unsupported)\b/i.test(issue.problem));
+  });
   const dismissedIssues = issues.filter(issue => chartSlideIds.length && !chartSlideIds.includes(issue.slideId)
     && /\b(?:missing|does not include|lacks|absent|required)\b/i.test(issue.problem)
     && /\bchart\b/i.test(issue.problem)
     && !new RegExp(`\\bslide\\s*${plan.slides.findIndex(slide => slide.id === issue.slideId) + 1}\\b[^.!?\\n]{0,80}\\bchart\\b`, 'i').test(brief));
-  return { issues: issues.filter(issue => !dismissedIssues.includes(issue)), dismissedIssues: dismissedIssues.map(issue => ({ ...issue,
-    reason: `Deck-wide chart requirement is fulfilled on slide ${chartSlideIds.join(', ')}` })),
+  return { issues: issues.filter(issue => !dismissedIssues.includes(issue) && !contradictedIssues.includes(issue)), dismissedIssues: [
+    ...dismissedIssues.map(issue => ({ ...issue, reason: `Deck-wide chart requirement is fulfilled on slide ${chartSlideIds.join(', ')}` })),
+    ...contradictedIssues.filter(issue => !dismissedIssues.includes(issue)).map(issue => ({ ...issue,
+      reason: /speaker notes/i.test(issue.problem) ? 'The persisted slide has speaker notes' : 'The persisted slide has a rendered source line' })),
+  ],
     receipt: { provider: receipts[0]?.provider, model: receipts[0]?.model, endpoint: receipts[0]?.endpoint, calls: receipts } };
 }
 
