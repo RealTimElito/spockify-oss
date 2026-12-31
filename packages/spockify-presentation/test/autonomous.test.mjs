@@ -328,6 +328,26 @@ test('targeted revision rejects an invented guarantee and preserves other slides
   assert.equal(result.plan.slides[1].message, 'Local queuing reduces the risk of lost handoffs.');
 });
 
+test('multi-slide revision output is retried as one JSON object for the current slide', async () => {
+  const p = plan([slide('opening', 'cover'), slide('choice', 'comparison', {
+    comparison: { leftLabel: 'Pilot', leftPoints: ['Bounded scope'], rightLabel: 'Broad rollout', rightPoints: ['Higher reach'] },
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    assert.match(messages[0].content, /one complete JSON slide object with id choice/);
+    if (calls === 2) assert.match(messages[1].content, /exactly one complete JSON object for slide choice/);
+    const updated = { ...p.slides[1], message: 'A bounded pilot tests the choice before a broad rollout.' };
+    return { content: calls === 1 ? `${JSON.stringify(updated)}\n${JSON.stringify(p.slides[2])}` : JSON.stringify(updated), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Compare a bounded pilot with a broad rollout.', {
+    previousPlan: p, revision: 'Improve the choice and decision slides', affectedIds: ['choice'],
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.plan.slides[1].message, 'A bounded pilot tests the choice before a broad rollout.');
+  assert.deepEqual(result.plan.slides[2], p.slides[2]);
+});
+
 test('chart correction retries ask for one short takeaway', async () => {
   const p = plan([slide('opening', 'cover'), slide('values', 'chart', { chart: { type: 'line', labels: ['2021', '2022'], values: [0.85, 0.89], unit: '°C' }, sources: ['NASA data'] }), slide('decision', 'closing')]);
   let calls = 0;
