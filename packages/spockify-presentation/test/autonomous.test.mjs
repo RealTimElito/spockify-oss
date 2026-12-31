@@ -158,6 +158,20 @@ test('outline-only comparison metadata cannot invalidate a valid detailed compar
   assert.deepEqual(result.plan.slides[1].comparison, comparison);
 });
 
+test('image prompts on layouts without picture slots are dropped before generation', async () => {
+  const risk = slide('risks', 'risk', { table: [['Risk', 'Response'], ['Delay', 'Human follow-up']], visualPrompt: 'A worker helping a resident', visualKind: 'illustration' });
+  const saved = validatePlan(plan([slide('opening', 'cover'), risk, slide('decision', 'closing')]));
+  assert.equal(saved.slides[1].visualPrompt, undefined);
+  const outline = plan([slide('opening', 'cover'), slide('risks', 'risk', { table: risk.table }), slide('decision', 'closing')]);
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? outline.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: [], table: item.table, ...(item.id === 'risks' ? { visualPrompt: 'A worker helping a resident', visualKind: 'illustration' } : {}) } : outline), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation with a native risk table for a fictional pilot.');
+  assert.equal(result.plan.slides[1].visualPrompt, undefined);
+});
+
 test('image adapter requests the selected size and records actual PNG dimensions', { skip: !magickAvailable }, async () => {
   const generated = spawnSync('magick', ['-size', '220x180', 'plasma:fractal', 'png:-'], { maxBuffer: 8_000_000 });
   assert.equal(generated.status, 0);
@@ -400,6 +414,17 @@ test('known audience-copy defects are flagged and Swedish renderer labels are lo
   const vague = plan([slide('opening', 'cover'), slide('observations', 'summary', { title: 'Key Observations', message: '• First claim\n• Second claim' }), slide('decision', 'closing', { title: 'Closing' })]);
   assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'observations' && issue.problem.includes('bullet list')));
   assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'decision' && issue.problem.includes('Generic slide title')));
+});
+
+test('Swedish visible English role labels and generic closing titles trigger correction', () => {
+  const swedish = validatePlan({ ...plan([
+    slide('opening', 'cover'),
+    slide('risks', 'risk', { message: 'Digital Service Lead ansvarar för kvalitet', table: [['Risk', 'Åtgärd', 'Ansvar'], ['Fel vägledning', 'Mänsklig granskning', 'Digital Service Lead']] }),
+    slide('decision', 'closing', { title: 'Nästa steg' }),
+  ]), language: 'sv' });
+  const issues = audienceCopyIssues(swedish);
+  assert.ok(issues.some(issue => issue.slideId === 'risks' && issue.problem.includes('Untranslated English role')));
+  assert.ok(issues.some(issue => issue.slideId === 'decision' && issue.problem.includes('Generic slide title')));
 });
 
 test('unsupported numbers are flagged before acceptance', () => {

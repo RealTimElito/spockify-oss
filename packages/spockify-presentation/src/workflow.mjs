@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { planPresentation } from './planner.mjs';
+import { planPresentation, validatePlan } from './planner.mjs';
 import { compilePlan } from './layout.mjs';
 import { buildPresentation } from './render.mjs';
 import { inspectPptx, renderPreview, writeManifest } from './qa.mjs';
@@ -59,7 +59,7 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       : await planPresentation(model, old.brief, { previousPlan: effectiveRevision ? previous : undefined, revision: effectiveRevision, onCall,
         checkpoint: resume && !effectiveRevision ? checkpoint : undefined,
         onCheckpoint: progress => writeJson(path.join(versionDir, 'planning-progress.json'), progress) });
-    let plan = planned.plan;
+    let plan = validatePlan(planned.plan);
     const requestedVisual = briefRequestsImage(old.brief);
     const inference = [{ stage: 'planning-narrative', ...planned.receipt }];
     writeJson(path.join(versionDir, 'plan.json'), plan);

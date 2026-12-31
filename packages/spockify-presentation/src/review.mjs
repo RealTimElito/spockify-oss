@@ -37,7 +37,8 @@ export function audienceCopyIssues(plan) {
   const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
   const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
   for (const slide of plan.slides) {
-    if (/^(?:closing|conclusion|summary|overview|key observations|next steps|executive summary)$/i.test(slide.title.trim()))
+    if (/^(?:closing|conclusion|summary|overview|key observations|next steps|executive summary)$/i.test(slide.title.trim())
+      || plan.language === 'sv' && /^(?:nästa steg|sammanfattning|avslutning|översikt)$/i.test(slide.title.trim()))
       issues.push({ slideId: slide.id, severity: 'major', problem: `Generic slide title does not state its conclusion: ${slide.title}`, change: 'Use a concise title that communicates this slide’s supported finding, decision or action' });
     if (/(?:^|\n)\s*[-•*]\s/.test(slide.message))
       issues.push({ slideId: slide.id, severity: 'major', problem: 'Slide message is a bullet list rather than one audience-facing takeaway', change: 'Write one concise supported sentence; keep distinct evidence in the points' });
@@ -57,6 +58,16 @@ export function audienceCopyIssues(plan) {
     }
     if (plan.language === 'sv' && /^(?:source|sources|overview|executive summary|recommendation|next steps|implementation path|roadmap)$/i.test(slide.title.trim())) {
       issues.push({ slideId: slide.id, severity: 'major', problem: `English section title in Swedish presentation: ${slide.title}`, change: 'Use a natural Swedish title that communicates this slide’s purpose' });
+    }
+    if (plan.language === 'sv') {
+      const visible = [slide.title, slide.message, ...slide.points,
+        ...(slide.table ?? []).flat(), ...(slide.diagram?.nodes ?? []),
+        slide.comparison?.leftLabel, slide.comparison?.rightLabel,
+        ...(slide.comparison?.leftPoints ?? []), ...(slide.comparison?.rightPoints ?? [])];
+      for (const value of visible.filter(item => typeof item === 'string')) {
+        const role = value.match(/\b(?:[A-Z][a-z]+\s+){1,3}(?:Lead|Manager|Owner)\b/);
+        if (role) issues.push({ slideId: slide.id, severity: 'major', problem: `Untranslated English role in Swedish visible text: ${role[0]}`, change: 'Use a natural Swedish role name consistently in all visible slide text' });
+      }
     }
     const message = normalizedCopy(slide.message);
     if (message && slide.points.some(point => normalizedCopy(point) === message)) issues.push({ slideId: slide.id, severity: 'minor', problem: 'A point repeats the slide message verbatim', change: 'Use the point to add evidence, implication or a distinct action' });

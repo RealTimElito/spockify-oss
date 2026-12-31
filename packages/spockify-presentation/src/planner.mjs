@@ -74,6 +74,9 @@ export function validatePlan(plan, requestedCount) {
       if (!Array.isArray(slide.diagram.nodes) || slide.diagram.nodes.length < 2 || slide.diagram.nodes.length > 6 || slide.diagram.nodes.some(node => typeof node !== 'string' || node.length > 100)) throw new Error(`Studio slide ${slide.id} has invalid diagram`);
     }
     if (slide.visualPrompt !== undefined) {
+      if (!['cover', 'photo', 'editorial'].includes(slide.layout)) { delete slide.visualPrompt; delete slide.visualKind; }
+    }
+    if (slide.visualPrompt !== undefined) {
       text(slide.visualPrompt, `${slide.id}.visualPrompt`, 500);
       if (/^(?:add|adjust|increase|reduce|move|remove|fix|shorten|ensure)\b/i.test(slide.visualPrompt.trim()) && /\b(?:clipping|overlap|margin|font|divider|text box|slide border|layout)\b/i.test(slide.visualPrompt)) throw new Error(`Studio slide ${slide.id} visualPrompt is a layout edit, not image content`);
     }
@@ -213,6 +216,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         if (slide.layout !== 'comparison') delete detail.comparison;
         if (typeof detail.visualPrompt !== 'string' || !detail.visualPrompt.trim()) delete detail.visualPrompt;
         if (!detail.visualPrompt || !['photo', 'illustration', 'conceptual'].includes(detail.visualKind)) delete detail.visualKind;
+        if (!['cover', 'photo', 'editorial'].includes(slide.layout)) { delete detail.visualPrompt; delete detail.visualKind; }
         delete detail.image;
         if (imageRequired && !detail.visualPrompt) throw new Error('Requested original image requires a concrete visualPrompt, not an image filename');
         if (!Array.isArray(detail.points) || typeof detail.notes !== 'string' || !detail.notes.trim() || !Array.isArray(detail.sources)) throw new Error(`Slide ${slide.id} detail needs points, notes and sources`);
@@ -223,6 +227,7 @@ async function planIncrementally(model, brief, count, onCall, checkpoint, onChec
         if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout) && !detail.diagram?.nodes) throw new Error(`${slide.layout} slide needs diagram nodes`);
         const candidate = { ...slide, ...detail, id: slide.id, title: slide.title, message: slide.message };
         delete candidate.image;
+        if (!['cover', 'photo', 'editorial'].includes(slide.layout)) { delete candidate.visualPrompt; delete candidate.visualKind; }
         if (!chartValuesGrounded(candidate, brief)) throw new Error(`Slide ${slide.id} chart contains numbers not supplied in the brief`);
         const unsupported = unqualifiedNumber(candidate, brief);
         if (unsupported) throw new Error(`Slide ${slide.id} contains unsupported number: ${unsupported}`);
