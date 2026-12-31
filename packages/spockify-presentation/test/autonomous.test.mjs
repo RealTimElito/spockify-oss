@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { validatePlan, planPresentation, requestedSlideCount } from '../src/planner.mjs';
+import { validatePlan, planPresentation, requestedSlideCount, languageForBrief } from '../src/planner.mjs';
 import { compilePlan } from '../src/layout.mjs';
 import { imageRequestForSlide } from '../src/image-direction.mjs';
 import { StudioImageClient } from '../src/model.mjs';
@@ -117,6 +117,100 @@ test('sourced chart data and slide count are enforced', () => {
 
 test('Swedish written slide counts are respected', () => {
   assert.equal(requestedSlideCount('Skapa en sexbilder lång presentation.'), 6);
+  assert.equal(requestedSlideCount('Create an eight-slide technical presentation.'), 8);
+  assert.equal(languageForBrief('Skapa en presentation för ledningen med beslut och en plan.'), 'sv');
+  assert.equal(languageForBrief('Create a presentation for engineers with a clear decision.'), 'en');
+  assert.equal(languageForBrief('Create a presentation in Swedish for the board.'), 'sv');
+});
+
+test('outline language and required diagram survive model correction retries', async () => {
+  const good = plan([slide('opening', 'cover'), slide('sequence', 'roadmap', { diagram: { nodes: ['Prepare', 'Pilot', 'Review'] } }), slide('decision', 'closing')]);
+  const wrongLanguage = { ...good, language: 'sv' };
+  let outlineCalls = 0;
+  let roadmapCalls = 0;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    if (!match) return { content: JSON.stringify(++outlineCalls === 1 ? wrongLanguage : good), receipt: { model: 'test' } };
+    const id = JSON.parse(match[1]).id;
+    const item = good.slides.find(slide => slide.id === id);
+    if (id === 'sequence') {
+      roadmapCalls++;
+      if (roadmapCalls === 2) assert.match(user, /Include diagram:/);
+    }
+    return { content: JSON.stringify(id === 'sequence' && roadmapCalls === 1
+      ? { points: ['Finish in 2 weeks'], notes: item.notes, sources: [], diagram: item.diagram }
+      : { points: item.points, notes: item.notes, sources: [], diagram: item.diagram }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a technical presentation for engineers with a clear pilot decision.');
+  assert.equal(result.plan.language, 'en');
+  assert.equal(outlineCalls, 2);
+  assert.equal(roadmapCalls, 2);
+  assert.deepEqual(result.plan.slides[1].diagram.nodes, ['Prepare', 'Pilot', 'Review']);
+});
+
+test('process-detail retries state the point cap and diagram requirement', async () => {
+  const p = plan([slide('opening', 'cover'), slide('flow', 'process', { diagram: { nodes: ['Report', 'Review', 'Audit'] } }), slide('decision', 'closing')]);
+  let flowCalls = 0;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    if (!match) return { content: JSON.stringify(p), receipt: { model: 'test' } };
+    const item = p.slides.find(slide => slide.id === JSON.parse(match[1]).id);
+    if (item.id === 'flow') {
+      flowCalls++;
+      if (flowCalls === 2) {
+        assert.match(user, /at most 6 concise distinct points/);
+        assert.match(user, /Include diagram:/);
+      }
+    }
+    return { content: JSON.stringify({ points: item.id === 'flow' && flowCalls === 1 ? Array(7).fill('A distinct process detail') : item.points,
+      notes: item.notes, sources: [], diagram: item.diagram }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a process presentation for engineers with a proposed audit flow.');
+  assert.equal(flowCalls, 2);
+  assert.equal(result.plan.slides[1].points.length, 2);
+});
+
+test('planning checkpoint resumes validated slides and rejects a different brief', async () => {
+  const p = plan([slide('opening', 'cover'), slide('sequence', 'roadmap', { diagram: { nodes: ['Prepare', 'Pilot', 'Review'] } }), slide('decision', 'closing')]);
+  const brief = 'Create a technical presentation for engineers about a proposed pilot.';
+  let checkpoint;
+  let calls = [];
+  let failClosing = true;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const id = match ? JSON.parse(match[1]).id : 'outline';
+    calls.push(id);
+    if (id === 'decision' && failClosing) throw new Error('injected interruption');
+    const item = p.slides.find(slide => slide.id === id);
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: [], diagram: item.diagram } : p), receipt: { model: 'test' } };
+  } };
+  await assert.rejects(planPresentation(fake, brief, { onCheckpoint: value => { checkpoint = value; } }), /injected interruption/);
+  assert.deepEqual(checkpoint.slides.map(item => item.id), ['opening', 'sequence']);
+  failClosing = false;
+  calls = [];
+  const resumed = await planPresentation(fake, brief, { checkpoint, onCheckpoint: value => { checkpoint = value; } });
+  assert.deepEqual(calls, ['decision']);
+  assert.deepEqual(resumed.receipt.reusedSlideIds, ['opening', 'sequence']);
+  assert.equal(resumed.plan.slides.length, 3);
+  calls = [];
+  await planPresentation(fake, `${brief} Add different instructions.`, { checkpoint });
+  assert.ok(calls.includes('outline'));
+});
+
+test('phase ordinals are labels rather than factual quantities', async () => {
+  const p = plan([slide('opening', 'cover'), slide('phase', 'roadmap', { diagram: { nodes: ['Plan', 'Build'] } }), slide('decision', 'closing')]);
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(slide => slide.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.id === 'phase' ? ['Phase 1 – Plan the pilot', 'Phase 2 – Review evidence'] : item.points, notes: item.notes, sources: [], diagram: item.diagram } : p), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation about a proposed pilot for engineers.');
+  assert.equal(result.plan.slides[1].points.length, 2);
+  const issues = deterministicReview(result.plan, compilePlan(result.plan).spec, { slideCount: 3, noteCount: 3 }, 'Create a presentation about a proposed pilot for engineers.');
+  assert.equal(issues.filter(issue => issue.problem.includes('Unqualified number')).length, 0);
 });
 
 test('known audience-copy defects are flagged and Swedish renderer labels are localized', () => {

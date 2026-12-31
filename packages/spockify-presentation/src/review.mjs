@@ -119,7 +119,7 @@ export function deterministicReview(plan, spec, checks, brief = '') {
       const sourceBrief = brief.replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '');
       const originalNumbers = (sourceBrief.match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
       const planSlide = plan.slides[index];
-      for (const sentence of [planSlide.title, planSlide.message, ...planSlide.points, planSlide.notes].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
+      for (const sentence of [planSlide.title, planSlide.message, ...planSlide.points, planSlide.notes].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
         const numbers = sentence.match(/\b\d+(?:[.,]\d+)?%?/g) ?? [];
         if (numbers.some(value => !originalNumbers.includes(value.replace(',', '.')) && !originalNumbers.some(input => Number(input) === Number(value.replace(',', '.')))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) {
           issues.push({ slideId: slide.id, severity: 'major', problem: `Unqualified number in model-authored text: ${sentence.trim().slice(0, 120)}`, change: 'Remove the unsupported number or visibly label it as a hypothetical proposal' });

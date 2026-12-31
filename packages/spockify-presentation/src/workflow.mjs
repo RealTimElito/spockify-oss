@@ -43,6 +43,9 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
     const priorDir = priorVersion?.directory ?? null;
     const priorPlanFile = priorDir ? path.join(priorDir, 'plan.json') : null;
     const previous = priorPlanFile && fs.existsSync(priorPlanFile) ? readJson(priorPlanFile) : undefined;
+    const failedDir = resume ? old.versions.at(-2)?.directory : null;
+    const progressFile = failedDir ? path.join(failedDir, 'planning-progress.json') : null;
+    const checkpoint = progressFile && fs.existsSync(progressFile) ? readJson(progressFile) : undefined;
     stage('planning-narrative');
     const onCall = record => {
       fs.appendFileSync(path.join(versionDir, 'model-calls.jsonl'), JSON.stringify(record) + '\n');
@@ -53,7 +56,9 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       ? { plan: previous, receipt: { provider: 'reused-persisted-plan-for-rebuild', model: null, reusedFromVersion: priorVersion.version } }
       : priorFailedPlanExists && previous
       ? { plan: previous, receipt: { provider: 'reused-persisted-plan', model: null, reusedFromVersion: priorVersion.version } }
-      : await planPresentation(model, old.brief, { previousPlan: effectiveRevision ? previous : undefined, revision: effectiveRevision, onCall });
+      : await planPresentation(model, old.brief, { previousPlan: effectiveRevision ? previous : undefined, revision: effectiveRevision, onCall,
+        checkpoint: resume && !effectiveRevision ? checkpoint : undefined,
+        onCheckpoint: progress => writeJson(path.join(versionDir, 'planning-progress.json'), progress) });
     let plan = planned.plan;
     const requestedVisual = /\b(?:illustration|illustrationer|photograph|photo|photos|image|images|fotografi|foton|bilder|bild)\b/i.test(old.brief);
     const inference = [{ stage: 'planning-narrative', ...planned.receipt }];
