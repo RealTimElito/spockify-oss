@@ -82,6 +82,17 @@ test('prospective pilot copy does not promise guaranteed success', () => {
     .some(issue => issue.slideId === 'b' && issue.problem.includes('unqualified guarantee')));
 });
 
+test('a staffing option cannot guarantee reliability or service quality', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'editorial', {
+    points: ['Dedicated staff guarantees reliability and service quality.'],
+  }), slide('c', 'closing')]));
+  assert.ok(audienceCopyIssues(p, 'Compare two staffing options for a proposed library pilot.')
+    .some(issue => issue.slideId === 'b' && issue.problem.includes('unqualified guarantee')));
+  p.slides[1].points = ['Dedicated staff can improve continuity if the pilot confirms capacity.'];
+  assert.ok(!audienceCopyIssues(p, 'Compare two staffing options for a proposed library pilot.')
+    .some(issue => issue.slideId === 'b' && issue.problem.includes('unqualified guarantee')));
+});
+
 test('conceptual architecture claims cannot promise data quality or full visibility', async () => {
   const p = plan([slide('opening', 'cover'), slide('intake', 'editorial', {
     message: 'Validation ensures data quality before triage.',
