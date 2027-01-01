@@ -6,7 +6,7 @@ import { numericTokens, numericKey, numericValue, isProtocolStatus } from './num
 const layouts = new Set(['cover', 'editorial', 'summary', 'comparison', 'process', 'architecture', 'timeline', 'roadmap', 'chart', 'table', 'risk', 'case-study', 'photo', 'section', 'closing']);
 const requiredLayoutsForBrief = brief => [
   [/\b(?:native|editable)\b[^.!?\n]{0,60}\bchart\b|\b(?:show|include|use|add|present|render|create)\b[^.!?\n]{0,100}\bchart\b/i, ['chart'], 'native chart'],
-  [/\b(?:native|editable)\s+table\b|\brisk table\b|\brisktabell\b/i, ['table', 'risk'], 'native table'],
+  [/\b(?:native|editable)\s+(?:(?:comparison|risk|data)\s+)?table\b|\brisk table\b|\brisktabell\b/i, ['table', 'risk'], 'native table'],
   [/\barchitecture diagram\b/i, ['architecture'], 'architecture diagram'],
   [/\bprocess diagram\b/i, ['process'], 'process diagram'],
   [/\b(?:use|include|with|add|create|show|provide)\b[^.!?\n]{0,80}\b(?:editable|native)?\s*diagrams?\b/i, ['architecture', 'process', 'timeline', 'roadmap'], 'editable diagram'],

@@ -492,6 +492,21 @@ test('outline cannot omit an explicitly requested native chart', async () => {
   assert.equal(calls, 3);
 });
 
+test('outline cannot substitute text columns for an explicitly requested native comparison table', async () => {
+  const missing = plan([slide('opening', 'cover'), slide('options', 'comparison', {
+    comparison: { leftLabel: 'Staffed', leftPoints: ['Human help'], rightLabel: 'Self-service', rightPoints: ['Online path'] },
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /outline lacks explicitly requested native table/);
+    return { content: JSON.stringify(missing), receipt: { model: 'test' } };
+  } };
+  await assert.rejects(planPresentation(fake, 'Create a decision briefing with a native comparison table for two operational options.'),
+    /outline lacks explicitly requested native table/);
+  assert.equal(calls, 3);
+});
+
 test('outline rejects a chart-format description as its audience takeaway', async () => {
   const poor = plan([slide('opening', 'cover'), slide('analysis', 'chart', { message: 'A line chart of the annual values' }), slide('decision', 'closing')]);
   let calls = 0;
