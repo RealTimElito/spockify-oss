@@ -486,6 +486,7 @@ from open_webui.routers import (
     automations,
     calendar,
     cartoon,
+    studio,
     channels,
     chats,
     configs,
@@ -1451,6 +1452,7 @@ app.include_router(pipelines.router, prefix='/api/v1/pipelines', tags=['pipeline
 app.include_router(tasks.router, prefix='/api/v1/tasks', tags=['tasks'])
 app.include_router(images.router, prefix='/api/v1/images', tags=['images'])
 app.include_router(cartoon.router, prefix='/api/v1/cartoon', tags=['cartoon'])
+app.include_router(studio.router, prefix='/api/v1/studio', tags=['studio'])
 
 app.include_router(audio.router, prefix='/api/v1/audio', tags=['audio'])
 app.include_router(retrieval.router, prefix='/api/v1/retrieval', tags=['retrieval'])
@@ -1740,6 +1742,20 @@ async def chat_completion(
             **default_model_params,
             **(model_info.params.model_dump() if model_info and model_info.params else {}),
         }
+        studio_native_tools = studio.native_tools_for_chat(form_data, model_id or '')
+        if studio_native_tools:
+            form_data['messages'] = [
+                {'role': 'system', 'content': (
+                    'Studio presentation jobs are asynchronous. Use the Studio presentation tool for this request. '
+                    'After create_presentation or revise_presentation returns running, report the exact job ID and that generation is still in progress. '
+                    'Do not claim the PPTX or PDF is ready, invent slide content or metrics, or write a canvas/example deck. '
+                    'Only present download links after get_presentation reports a completed file version. '
+                    'A partial version can be downloaded but is not accepted; never label an available version as accepted unless accepted is true. '
+                    'If the user explicitly asks to retry a failed Studio job, call retry_presentation with that job ID directly; the tool checks eligibility. '
+                    'For status or revision requests, use the existing job ID and report only verified worker state.'
+                )},
+                *(form_data.get('messages') or []),
+            ]
 
         # Check base model existence for custom models
         if model_info and model_info.base_model_id:
@@ -1829,6 +1845,7 @@ async def chat_completion(
                     if (
                         form_data.get('params', {}).get('function_calling') == 'native'
                         or model_info_params.get('function_calling') == 'native'
+                        or studio_native_tools
                     )
                     else 'default'
                 ),

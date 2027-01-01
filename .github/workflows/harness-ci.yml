@@ -192,6 +192,8 @@ jobs:
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
       with:
         cosign-release: v3.1.3
+    - name: Install Studio file dependency for SBOM inventory
+      run: npm ci --ignore-scripts --prefix packages/spockify-presentation
     - name: Signed CycloneDX SBOM
       run: "chmod +x docker/sbom.sh docker/sign-sbom.sh docker/verify-sbom.sh \\\n\
         \  docker/test/sbom.test.sh\nbash docker/test/sbom.test.sh\n"
@@ -218,6 +220,7 @@ jobs:
         npm ci --ignore-scripts --prefix packages/spockify-harness
         npm ci --ignore-scripts --prefix packages/spockify-harness-host
         npm ci --ignore-scripts --prefix packages/spockify-cli
+        npm ci --ignore-scripts --prefix packages/spockify-presentation
     - name: Production profile checks
       run: "chmod +x docker/check-production-secrets.sh docker/restore-drill.sh \\\
         \n  docker/record-image-digests.sh docker/slo-scrape.sh \\\n  docker/sign-sbom.sh\

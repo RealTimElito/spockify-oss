@@ -1,0 +1,17 @@
+{
+  "name": "@spockify/presentation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Schema driven native PowerPoint authoring for Spockify Studio",
+  "scripts": {
+    "build:example": "node src/cli.mjs build examples/secure-ai-roadmap.json ../../../../artifacts/studio/secure-ai-roadmap",
+    "serve": "node src/server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "jszip": "3.10.1",
+    "pptxgenjs": "4.0.1"
+  },
+  "engines": { "node": ">=22" }
+}

@@ -9,8 +9,10 @@ IMPORTANT: DO NOT IMPORT THIS MODULE DIRECTLY IN OTHER PARTS OF THE CODEBASE.
 from open_webui.tools.knowledge_fs import kb_exec  # noqa: F401 — re-exported
 
 import asyncio
+import base64
 import json
 import logging
+import os
 import time
 from typing import Optional
 
@@ -31,6 +33,7 @@ from open_webui.routers.images import (
     image_edits,
     image_generations,
 )
+from open_webui.routers.studio import forward as _studio_forward
 from open_webui.routers.memories import (
     AddMemoryForm,
     MemoryUpdateModel,
@@ -281,6 +284,199 @@ async def fetch_url(
 # =============================================================================
 # IMAGE GENERATION TOOLS
 # =============================================================================
+
+
+def _studio_user_text(messages: list[dict] | None, fallback: str) -> str:
+    """Keep the user's actual brief; a tool-calling model may invent facts in its arguments."""
+    user = next((item for item in reversed(messages or []) if item.get('role') == 'user'), None)
+    if not user:
+        return fallback
+    content = user.get('content', '')
+    if isinstance(content, list):
+        content = ' '.join(part.get('text', '') for part in content if isinstance(part, dict))
+    return content.strip() if isinstance(content, str) and content.strip() else fallback
+
+
+def _studio_links(job_id: str, version: int, request: Request | None) -> dict:
+    origin = str(request.base_url).rstrip('/') if request else ''
+    route = f'/api/v1/studio/jobs/{job_id}/files'
+    return {
+        'pptx_url': f'{origin}{route}/pptx?version={version}',
+        'pdf_url': f'{origin}{route}/pdf?version={version}',
+    }
+
+
+async def _studio_attached_inputs(metadata: dict | None, user_id: str) -> tuple[list[dict], dict | None]:
+    """Copy the current user's attached documents and one cover image into Studio."""
+    from open_webui.models.files import Files
+    from open_webui.storage.provider import Storage
+
+    attached = [item for item in ((metadata or {}).get('files') or [])
+                if isinstance(item, dict) and item.get('type', 'file') in ('file', 'image') and item.get('id')]
+    if len(attached) > 6:
+        raise ValueError('Studio accepts at most five documents and one cover image')
+    sources = []
+    cover_image = None
+    total = 0
+    for item in attached:
+        file = await Files.get_file_by_id_and_user_id(str(item['id']), user_id)
+        if not file:
+            raise ValueError('An attached Studio source is unavailable to this user')
+        name = os.path.basename(file.filename or '')
+        is_image = name.lower().endswith(('.png', '.jpg', '.jpeg'))
+        if not is_image and not name.lower().endswith(('.txt', '.md', '.csv', '.pdf')):
+            continue
+        if is_image and cover_image is not None:
+            raise ValueError('Studio accepts one attached cover image per request')
+        if not file.path:
+            raise ValueError(f'Original bytes are unavailable for attached source {name}')
+        file_path = await asyncio.to_thread(Storage.get_file, file.path)
+        size = os.path.getsize(file_path)
+        if not is_image:
+            total += size
+        if size < 1 or size > 5_000_000 or total > 6_000_000:
+            raise ValueError('Studio source exceeds the 5 MB per file or 6 MB request limit')
+        with open(file_path, 'rb') as stream:
+            copied = {'name': name, 'dataBase64': base64.b64encode(stream.read()).decode('ascii')}
+            if is_image:
+                cover_image = copied
+            else:
+                sources.append(copied)
+    if len(sources) > 5:
+        raise ValueError('Studio accepts at most five attached source documents')
+    return sources, cover_image
+
+
+async def create_presentation(
+    brief: str,
+    __request__: Request = None,
+    __user__: dict = None,
+    __event_emitter__: callable = None,
+    __metadata__: dict = None,
+    __messages__: list[dict] = None,
+) -> str:
+    """Create an editable professional PowerPoint from an ordinary presentation brief.
+
+    :param brief: Audience, purpose, subject, language, slide count and visual or source requirements
+    :return: JSON containing the project ID, PPTX and PDF download links, and review status
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        sources, cover_image = await _studio_attached_inputs(__metadata__, user_id)
+        original_message = (__metadata__ or {}).get('user_message')
+        original_messages = [original_message] if isinstance(original_message, dict) else __messages__
+        created = await _studio_forward('POST', '/jobs', user_id, {'brief': _studio_user_text(original_messages, brief), 'sources': sources, 'coverImage': cover_image})
+        return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
+                           'message': 'Generation is running. Use get_presentation to check status; that tool returns download links only after files exist.'}, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio create failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def revise_presentation(
+    job_id: str,
+    request: str,
+    __request__: Request = None,
+    __user__: dict = None,
+    __event_emitter__: callable = None,
+    __metadata__: dict = None,
+    __messages__: list[dict] = None,
+) -> str:
+    """Revise a Studio PowerPoint project created in this conversation.
+
+    :param job_id: Studio project ID returned by create_presentation
+    :param request: Natural-language changes to the existing presentation
+    :return: JSON containing updated PPTX/PDF links and review status
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        sources, cover_image = await _studio_attached_inputs(__metadata__, user_id)
+        original_message = (__metadata__ or {}).get('user_message')
+        original_messages = [original_message] if isinstance(original_message, dict) else __messages__
+        created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': _studio_user_text(original_messages, request), 'sources': sources, 'coverImage': cover_image})
+        return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
+                           'message': 'Revision is running. Use get_presentation to check status; that tool returns download links only after files exist.'}, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio revision failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def retry_presentation(job_id: str, __user__: dict = None) -> str:
+    """Resume a failed or cancelled Studio job in a new version, reusing saved planning progress.
+
+    :param job_id: Studio project ID returned by create_presentation
+    :return: JSON containing the project ID, new version and running status
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        created = await _studio_forward('POST', f'/jobs/{job_id}/retry', user_id)
+        return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
+                           'message': 'Retry is running from saved progress. Use get_presentation to check status.'}, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio retry failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def cancel_presentation(job_id: str, __user__: dict = None) -> str:
+    """Cancel an active Studio job while retaining completed intermediate work.
+
+    :param job_id: Studio project ID returned by create_presentation
+    :return: JSON containing the project ID and cancellation state
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        result = await _studio_forward('POST', f'/jobs/{job_id}/cancel', user_id)
+        return json.dumps({'job_id': result['id'], 'status': result['status'], 'version': result['version']}, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio cancel failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def get_presentation(
+    job_id: str,
+    version: int = 0,
+    __request__: Request = None,
+    __user__: dict = None,
+) -> str:
+    """Retrieve the status and download links for a previously created Studio presentation.
+
+    :param job_id: Studio project ID returned by create_presentation or revise_presentation
+    :param version: Optional saved version number; use 0 for the latest available file
+    :return: JSON containing current status, saved versions, pinned PPTX/PDF links, and limitations
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        state = await _studio_forward('GET', f'/jobs/{job_id}', user_id)
+        result = {
+            'job_id': job_id, 'status': state.get('status'), 'stage': state.get('stage'),
+            'version': state.get('version'), 'accepted': state.get('accepted', False),
+            'recent_events': (state.get('events') or [])[-5:],
+            'limitations': state.get('limitations', []),
+        }
+        versions = state.get('versions', [])
+        result['versions'] = [{'version': item.get('version'), 'status': item.get('status'), 'accepted': item.get('accepted')}
+                              for item in versions]
+        ready = next((item for item in versions if item.get('version') == version and item.get('files')), None) if version else next(
+            (item for item in reversed(versions) if item.get('files')), None)
+        if ready:
+            result['downloadable_version'] = ready['version']
+            result.update(_studio_links(job_id, ready['version'], __request__))
+        elif version:
+            result['error'] = 'Requested Studio version has no completed files'
+        return json.dumps(result, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio status lookup failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
 
 
 async def generate_image(

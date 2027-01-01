@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 import { exitAfterOutput } from './exit';
 import path from 'node:path';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { deviceLogin } from './auth';
 import {
   clearCredentials,
@@ -56,6 +60,13 @@ Usage:
   spockify harness list     List ~/.spockify/harnesses (default: spockify)
   spockify harness test [id] Run three fixtures; card includes harness id
   spockify harness use <id> Set active harness (missing → fall back to spockify)
+  spockify studio create "brief"  Generate editable PPTX + PDF in a saved project
+  spockify studio create "brief" --output <project-dir>  Choose the project directory
+  spockify studio create "brief" --source-file FILE  Include TXT, MD, CSV or text PDF
+  spockify studio create "brief" --cover-image FILE  Use a supplied PNG/JPEG on the cover
+  spockify studio revise <project-dir> "request"  Revise a saved Studio project
+  spockify studio retry <project-dir>  Retry a failed Studio generation as a new version
+  spockify studio rebuild <project-dir>  Rebuild saved plan with current Studio renderer
   spockify pentest-eval     Evaluation REPL in the current dir (add tui/run for other surfaces)
   spockify pentest-eval status
   spockify pentest-eval roster
@@ -90,6 +101,9 @@ Options:
   --max-turns <n>  Agent loop budget (default 48; yolo 80; max 80; or SPOCKIFY_MAX_TURNS)
   --cwd <path>     Workspace root (default: .)
   --base-url <url> Spockify host (auto: SPOCKIFY_BASE_URL → WEBUI_URL → saved host → local → ${DEFAULT_BASE_URL})
+  --vision-model <id> Studio vision reviewer (default: local qwen3.5:2b)
+  --image-model <id> Optional configured image provider
+  --transport <id> Studio planning transport: openai|ollama
   --api-key <key>  Provider key (prefer SPOCKIFY_API_KEY; device login is for Open WebUI)
   --no-open        Don't open browser on login
   --dry-run        Lab/bench: validate only (no heavy runs)
@@ -207,6 +221,49 @@ async function main(): Promise<void> {
   if (cmd === 'pentest-eval') {
     const code = await runPentestEval(positionals.slice(1), { flags });
     process.exitCode = code;
+    return;
+  }
+
+  if (cmd === 'studio') {
+    const sub = positionals[1];
+    const request = sub === 'create' ? positionals.slice(2).join(' ') : positionals.slice(3).join(' ');
+    const projectDir = sub === 'create'
+      ? typeof flags.output === 'string' ? flags.output : path.join(
+        process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'),
+        'spockify', 'studio', `${Date.now()}-${request.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}-${randomUUID().slice(0, 8)}`,
+      )
+      : positionals[2];
+    if (!['create', 'revise', 'retry', 'rebuild'].includes(sub || '') || typeof projectDir !== 'string' || (sub === 'create' || sub === 'revise') && !request) {
+      throw new Error('Usage: spockify studio create "brief" [--output <project-dir>] | spockify studio revise <project-dir> "request" | spockify studio retry <project-dir> | spockify studio rebuild <project-dir>');
+    }
+    const transport = typeof flags.transport === 'string' ? flags.transport : 'openai';
+    if (!['openai', 'ollama'].includes(transport)) throw new Error('--transport must be openai or ollama');
+    const base = transport === 'ollama' ? (typeof flags['base-url'] === 'string' ? flags['base-url'] : 'http://127.0.0.1:11434') : liteLlmBaseForApi(await resolveSessionBaseUrl(flags));
+    const apiKey = transport === 'openai' ? await ensureApiKey(flags, base) : undefined;
+    const require = createRequire(__filename);
+    const presentationRoot = path.dirname(require.resolve('@spockify/presentation/package.json'));
+    const script = path.join(presentationRoot, 'src', 'cli.mjs');
+    const args = sub === 'create' ? ['create', request, projectDir] : sub === 'retry' || sub === 'rebuild' ? [sub, projectDir] : ['revise', projectDir, request];
+    args.push('--base-url', base, '--model', typeof flags.model === 'string' ? flags.model : 'gpt-oss-20b', '--transport', transport);
+    if (typeof flags['vision-model'] === 'string') args.push('--vision-model', flags['vision-model']);
+    if (typeof flags['image-model'] === 'string') args.push('--image-model', flags['image-model']);
+    if (typeof flags['image-base-url'] === 'string') args.push('--image-base-url', flags['image-base-url']);
+    const rawStudioArgs = process.argv.slice(2);
+    const hasMissingSource = rawStudioArgs.some((arg, index) => {
+      if (arg !== '--source-file') return false;
+      const next = rawStudioArgs[index + 1];
+      return !next || next.startsWith('--');
+    });
+    if (hasMissingSource) throw new Error('--source-file requires a file path');
+    const sourceFiles = rawStudioArgs.flatMap((arg, index, argv) => arg === '--source-file' ? [argv[index + 1]!] : []);
+    for (const file of sourceFiles) args.push('--source-file', file);
+    if (typeof flags['cover-image'] === 'string') args.push('--cover-image', flags['cover-image']);
+    process.stderr.write(`[Studio] project ${projectDir}\n`);
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, [script, ...args], { stdio: 'inherit', env: { ...process.env, ...(apiKey ? { SPOCKIFY_API_KEY: apiKey } : {}) } });
+      child.once('error', reject);
+      child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Studio exited with status ${code}`)));
+    });
     return;
   }
 

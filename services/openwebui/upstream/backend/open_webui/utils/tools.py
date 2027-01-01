@@ -59,6 +59,11 @@ from open_webui.tools.builtin import (
     execute_code,
     fetch_url,
     generate_image,
+    create_presentation,
+    revise_presentation,
+    retry_presentation,
+    cancel_presentation,
+    get_presentation,
     get_current_timestamp,
     grep_knowledge_files,
     kb_exec,
@@ -558,6 +563,14 @@ async def get_builtin_tools(
         and await has_user_permission('image_generation')
     ):
         builtin_functions.append(edit_image)
+
+    # Studio uses an isolated worker and authenticated owner-bound file proxy.
+    # Without a configured worker, these tools do not appear in ordinary chat.
+    if is_builtin_tool_enabled('studio'):
+        from open_webui.routers.studio import configured as studio_configured
+
+        if studio_configured():
+            builtin_functions.extend([create_presentation, revise_presentation, retry_presentation, cancel_presentation, get_presentation])
 
     # Add code interpreter tool if builtin category enabled AND enabled globally AND model has code_interpreter capability
     if (
