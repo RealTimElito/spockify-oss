@@ -40,6 +40,10 @@ export function audienceCopyIssues(plan, brief = '') {
   const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|ensure(?:s|d)?\s+(?:\w+\s+){0,3}(?:success|determinism|identical outputs?|data quality|minimal downtime)|ensure(?:s|d)?\s+that\s+only\s+authorized\s+users|prevent(?:s|ed)?\s+(?:accidental\s+)?data leakage|(?:provide|deliver|give|offer|enable)(?:s|d)?\s+full visibility|säkerställ(?:a|er|s)?\s+(?:\w+\s+){0,3}framgång|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
   const noGuaranteesRequested = /(?:do not invent|avoid|no)\b[^.!?\n]{0,100}\bguarantees?\b/i.test(brief);
   const claimedEvidence = /\b(?:feedback|surveys?|research|studies|interviews?|observations?)\s+(?:shows?|indicates?|suggests?|confirms?|found|demonstrates?)\b/i;
+  const assertsEvidence = value => [...String(value).matchAll(new RegExp(claimedEvidence.source, 'gi'))].some(match => {
+    const preceding = String(value).slice(0, match.index).split(/[.!?;\n]/).at(-1);
+    return !/\b(?:if|provided that)\b[^.!?;\n]{0,120}$/i.test(preceding);
+  });
   const limitedWeekdays = /\b(?:three|3)\s+weekdays?\s+(?:per|a)\s+week|\b(?:tre|3)\s+vardagar\s+(?:per|i)\s+vecka/i.test(brief);
   for (const slide of plan.slides) {
     if (limitedWeekdays && !/\b(?:every weekday|varje vardag)\b/i.test(brief)
@@ -84,7 +88,7 @@ export function audienceCopyIssues(plan, brief = '') {
       const assertiveCopy = String(value).replace(/\b(?:does not|cannot|never|not)\s+guarantee(?:s|d)?\b|\bno\s+(?:[\w-]+\s+){0,4}guarantee(?:s|d)?\b/gi, '');
       if (unsupportedGuarantee.test(assertiveCopy) || noGuaranteesRequested && /\b(?:guarantee(?:s|d|ing)?|zero data loss)\b/i.test(assertiveCopy))
         issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });
-      if (brief && !slide.sources?.length && claimedEvidence.test(value) && !claimedEvidence.test(brief))
+      if (brief && !slide.sources?.length && assertsEvidence(value) && !claimedEvidence.test(brief))
         issues.push({ slideId: slide.id, severity: 'major', problem: `${field} asserts evidence absent from the supplied brief: ${value.slice(0, 130)}`, change: 'Remove the unsupported evidence claim or replace it with a clearly proposed action' });
     }
     if (unsupportedGuarantee.test(slide.notes))

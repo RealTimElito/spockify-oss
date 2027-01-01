@@ -1031,6 +1031,16 @@ test('unsupported feedback evidence in a source-free fictional brief is flagged'
     .some(issue => issue.problem.includes('evidence absent')));
 });
 
+test('a proposed survey condition is not mistaken for observed survey evidence', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'editorial'), slide('c', 'closing', {
+    points: ['Approve a broader trial if user satisfaction surveys indicate a measurable improvement.'],
+  })]));
+  const { spec } = compilePlan(p);
+  const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 },
+    'Create a decision briefing for a fictional library pilot.');
+  assert.ok(!issues.some(issue => issue.problem.includes('evidence absent')));
+});
+
 test('native review catches misaligned bullets, dense copy and small table text', () => {
   const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'table', { table: [['Risk', 'Response'], ['Delay', 'Human review']] }), slide('c', 'closing')]));
   const { spec } = compilePlan(p);
