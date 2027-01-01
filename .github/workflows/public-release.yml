@@ -77,7 +77,7 @@ jobs:
           assert env.get('protection_rules'), 'Protected public-release environment must already exist'
           assert env.get('deployment_branch_policy'), 'Configure main-only environment deployment policy'
           PY
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: public-release-candidate
           run-id: ${{ steps.inputs.outputs.run }}
@@ -122,7 +122,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: qualified-public-release
           path: qualified
@@ -152,7 +152,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: qualified-public-release
           path: qualified
@@ -189,12 +189,12 @@ jobs:
         if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
         with:
           node-version: '22'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
         with:
           name: qualified-public-release
           path: qualified
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: inputs.channel == matrix.channel || inputs.channel == 'all' || github.event_name == 'push'
         with:
           name: reviewed-publishing-tools
