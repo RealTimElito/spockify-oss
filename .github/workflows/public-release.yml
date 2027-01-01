@@ -102,11 +102,11 @@ jobs:
         run: |
           npm ci --prefix scripts/release-tools --ignore-scripts --no-audit --no-fund
           tar -czf "$RUNNER_TEMP/publishing-tools.tar.gz" scripts/release-tools/node_modules scripts/verify-public-registry.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: reviewed-publishing-tools
           path: ${{ runner.temp }}/publishing-tools.tar.gz
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: qualified-public-release
           path: approved/*
@@ -229,7 +229,7 @@ jobs:
           CHANNEL: ${{ matrix.channel }}
           RELEASE_VERSION: ${{ needs.qualify.outputs.version }}
         run: python3 scripts/verify-public-registry.py --channel "$CHANNEL" --version "$RELEASE_VERSION" --artifacts qualified --wait-seconds 300 --check-listing > registry-verification.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.verify.outcome == 'success'
         with:
           name: registry-verification-${{ matrix.channel }}
