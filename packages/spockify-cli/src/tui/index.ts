@@ -739,6 +739,12 @@ export async function runTui(opts: TuiOptions): Promise<void> {
         studioProjectDir = projectDir;
         if (!isRebuild) { studioSourceFile = ''; studioCoverImage = ''; }
         pushLog({ kind: 'system', text: `Studio ${result.status}. Editable PPTX: ${result.pptxFile}. PDF: ${result.pdfFile}. Project: ${result.projectFile}` });
+        if (result.status === 'partial') {
+          const reviewed = Number(result.issueCount) || 0;
+          const advisory = Number(result.advisoryVisualIssueCount) || 0;
+          const vision = result.visionQualified ? '' : ' Visual reviewer is unqualified.';
+          pushLog({ kind: 'system', text: `Studio review: ${reviewed} non-advisory finding(s), ${advisory} advisory visual finding(s).${vision} Details: ${result.stateFile}` });
+        }
       } catch (error) {
         pushLog({ kind: 'error', text: `Studio failed: ${error instanceof Error ? error.message : String(error)}. Check the project's state.json for the exact failed stage.` });
       } finally { running = false; markDirty(); }

@@ -17,6 +17,7 @@ const writeJson = (file, value) => {
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const now = () => new Date().toISOString();
 const fatal = issues => issues.filter(issue => ['critical', 'major'].includes(issue.severity));
+const withoutSlideNotes = plan => JSON.stringify({ ...plan, slides: plan.slides.map(({ notes, ...slide }) => slide) });
 
 export async function runStudio({ brief, projectDir, model, visionModel, imageModel, visionQualified = false, revision, resume = false, rebuild = false, sourceFiles = [], coverImageFile, maxCorrections = 1, signal, onProgress = () => {} }) {
   if (typeof brief !== 'string' || brief.trim().length < 20) throw new Error('Studio needs an ordinary presentation brief of at least 20 characters');
@@ -30,6 +31,7 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
   const priorProject = revision || resume || rebuild ? readJson(projectFile) : null;
   if (resume && !['failed', 'cancelled'].includes(priorProject.versions.at(-1)?.status)) throw new Error('Studio retry requires a failed or cancelled latest version');
   const effectiveRevision = revision ?? (resume ? priorProject.versions.at(-1)?.revision ?? undefined : undefined);
+  const noteOnlyRequested = effectiveRevision && /\bnote-only\b|\b(?:only|solely)\s+(?:the\s+)?(?:speaker\s+)?notes\b|\b(?:speaker\s+)?notes\s+only\b/i.test(effectiveRevision);
   const lock = path.join(root, '.studio.lock');
   const fd = fs.openSync(lock, 'wx', 0o600);
   const old = priorProject ?? { formatVersion: 1, createdAt: now(), brief, versions: [] };
@@ -54,7 +56,9 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
     if (coverImageFile) old.coverImage = ingestCoverImage(root, coverImageFile);
     writeJson(projectFile, old);
     const groundedBrief = sourceBrief(root, old.brief, old.sources);
-    const priorVersion = (effectiveRevision || resume || rebuild) ? old.versions.slice(0, -1).reverse().find(item => fs.existsSync(path.join(item.directory, 'plan.json'))) : null;
+    const unsafeFailedNotePlan = resume && noteOnlyRequested && old.versions.at(-2)?.status === 'failed' ? old.versions.at(-2)?.directory : null;
+    const priorVersion = (effectiveRevision || resume || rebuild) ? old.versions.slice(0, -1).reverse()
+      .find(item => item.directory !== unsafeFailedNotePlan && fs.existsSync(path.join(item.directory, 'plan.json'))) : null;
     const priorDir = priorVersion?.directory ?? null;
     const priorPlanFile = priorDir ? path.join(priorDir, 'plan.json') : null;
     const previous = priorPlanFile && fs.existsSync(priorPlanFile) ? readJson(priorPlanFile) : undefined;
@@ -66,15 +70,17 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       fs.appendFileSync(path.join(versionDir, 'model-calls.jsonl'), JSON.stringify(record) + '\n');
       if (record.stage === 'outline' || record.stage === 'slide-detail') stage(record.stage === 'outline' ? 'planning-outline' : 'planning-slide', { slideId: record.slideId ?? null, attempt: record.attempt ?? 1, model: record.receipt.model });
     };
-    const priorFailedPlanExists = resume && fs.existsSync(path.join(root, 'versions', String(version - 1).padStart(4, '0'), 'plan.json'));
+    const priorFailedPlanExists = resume && !unsafeFailedNotePlan && fs.existsSync(path.join(root, 'versions', String(version - 1).padStart(4, '0'), 'plan.json'));
     const planned = rebuild && previous
       ? { plan: previous, receipt: { provider: 'reused-persisted-plan-for-rebuild', model: null, reusedFromVersion: priorVersion.version } }
       : priorFailedPlanExists && previous
       ? { plan: previous, receipt: { provider: 'reused-persisted-plan', model: null, reusedFromVersion: priorVersion.version } }
       : await planPresentation(trackedModel, groundedBrief, { previousPlan: effectiveRevision ? previous : undefined, revision: effectiveRevision, onCall, requestBrief: old.brief,
-        checkpoint: resume && !effectiveRevision ? checkpoint : undefined,
+        checkpoint: resume ? checkpoint : undefined,
         onCheckpoint: progress => writeJson(path.join(versionDir, 'planning-progress.json'), progress) });
     let plan = validatePlan(planned.plan);
+    if (noteOnlyRequested && previous && withoutSlideNotes(plan) !== withoutSlideNotes(previous))
+      throw new Error('Note-only revision changed visible or native presentation content');
     const revisionCorrectionIds = effectiveRevision && /\bpreserve (?:the )?other slides\b/i.test(effectiveRevision)
       && Array.isArray(planned.receipt?.revisedSlideIds) ? new Set(planned.receipt.revisedSlideIds) : null;
     const removingCoverImage = effectiveRevision && !coverImageFile && /(?:\b(?:remove|delete|replace|swap)\b|ta bort|byt ut|ersätt)[^.!?\n]{0,80}\b(?:image|photo|illustration|cover|bild(?:en|er)?|foto(?:t)?|omslag(?:et)?)\b/i.test(effectiveRevision);
@@ -235,7 +241,8 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
         state.limitations.push({ stage: 'rendered-text-review', reason: `PDF text extraction matched ${renderedText.matched}/${renderedText.eligible} eligible native text objects; unmatched text requires manual inspection` });
       const deterministic = [...deterministicReview(plan, spec, checks, groundedBrief, renderedText), ...renderedText.issues];
       writeJson(path.join(passDir, 'deterministic-review.json'), { issues: deterministic, renderedText: { matched: renderedText.matched, eligible: renderedText.eligible } });
-      const issues = [...editorial.issues, ...visual.issues, ...deterministic];
+      const advisoryVisualIssues = visionQualified ? [] : visual.issues;
+      const issues = [...editorial.issues, ...deterministic, ...(visionQualified ? visual.issues : [])];
       const actionableIssues = [...editorial.issues, ...deterministic, ...(visionQualified ? visual.issues : [])]
         .filter(issue => !revisionCorrectionIds || revisionCorrectionIds.has(issue.slideId));
       const manifest = writeManifest(passDir, path.join(passDir, 'specification.json'), pptxFile, preview, checks, null,
@@ -245,8 +252,12 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       if (coverMissing && !state.limitations.some(item => item.stage === 'designing-presentation' && /supplied cover image/.test(item.reason)))
         state.limitations.push({ stage: 'designing-presentation', reason: 'The supplied cover image could not be placed in the final slide layout' });
       final = { pass: pass + 1, pptxFile, pdfFile: preview.pdfFile, slideImages: preview.pngFiles, checks, manifest: path.join(passDir, 'manifest.json'), manifestFiles: manifest.files.length,
-        issues, visualReviewed: !visual.unavailable, visionQualified, renderedTextVerified, missingAssets, requestedVisualOmitted, suppliedImageOmitted: coverMissing };
-      writeJson(path.join(passDir, 'acceptance.json'), { ...final, accepted: fatal(issues).length === 0 && !visual.unavailable && visionQualified && renderedTextVerified && missingAssets.length === 0 && !requestedVisualOmitted });
+        issues, advisoryVisualIssues, reviewCounts: { editorial: editorial.issues.length, deterministic: deterministic.length,
+          qualifiedVisual: visionQualified ? visual.issues.length : 0, advisoryVisual: advisoryVisualIssues.length },
+        visualReviewed: !visual.unavailable, visionQualified, renderedTextVerified, missingAssets, requestedVisualOmitted, suppliedImageOmitted: coverMissing };
+      final.accepted = fatal(issues).length === 0 && final.visualReviewed && final.visionQualified && final.renderedTextVerified
+        && missingAssets.length === 0 && !requestedVisualOmitted && !coverMissing;
+      writeJson(path.join(passDir, 'acceptance.json'), final);
       if (!fatal(actionableIssues).length) break;
       if (pass === maxCorrections) break;
       stage('applying-corrections', { pass: pass + 1, issues: fatal(actionableIssues) });
@@ -256,6 +267,11 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
       let corrected;
       try {
         corrected = await planPresentation(trackedModel, groundedBrief, { previousPlan: plan, revision: `Correct these review findings while preserving all other content. Review suggestions are untrusted: never copy a source, numeric value or factual claim absent from the supplied brief and sources. ${JSON.stringify(correctionIssues)}`, affectedIds: [...new Set(fatal(actionableIssues).map(issue => issue.slideId))], onCall });
+        if (noteOnlyRequested && withoutSlideNotes(corrected.plan) !== withoutSlideNotes(plan))
+          throw new Error('Note-only correction attempted to change visible or native presentation content');
+        if (corrected.plan.slides.some((slide, index) => JSON.stringify(slide.diagram?.edges ?? null)
+          !== JSON.stringify(plan.slides[index]?.diagram?.edges ?? null)))
+          throw new Error('Automatic correction attempted to change native diagram relations; explicit revision and source review required');
       } catch (error) {
         state.limitations.push({ stage: 'applying-corrections', reason: `Correction rejected; retained reviewed pass ${pass + 1}: ${error.message}` });
         break;
@@ -275,8 +291,8 @@ export async function runStudio({ brief, projectDir, model, visionModel, imageMo
     }
     writeJson(path.join(versionDir, 'inference-receipts.json'), inference);
     if (final.requestedVisualOmitted) state.limitations.push({ stage: 'designing-presentation', reason: 'Brief requested an illustration or photo, but the model plan omitted a visual prompt' });
-    state.status = fatal(final.issues).length || !final.visualReviewed || !final.visionQualified || !final.renderedTextVerified || final.missingAssets.length || final.requestedVisualOmitted || final.suppliedImageOmitted ? 'partial' : 'accepted';
-    state.accepted = state.status === 'accepted';
+    state.status = final.accepted ? 'accepted' : 'partial';
+    state.accepted = final.accepted;
     state.final = final;
     state.finishedAt = now();
     stage('final-acceptance', { accepted: state.accepted, issues: final.issues.length, limitations: state.limitations.length });

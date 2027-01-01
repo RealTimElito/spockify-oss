@@ -35,8 +35,9 @@ function findWords(page, expected, box) {
   return hits.sort((a, b) => a.distance - b.distance)[0]?.bounds;
 }
 
-// PDF text geometry is from LibreOffice's actual render. It checks editable text,
-// excluding native charts/tables whose internal layout is managed by PowerPoint.
+// PDF text geometry is from LibreOffice's actual render. It checks editable text
+// and diagram node labels, excluding native charts/tables whose internal layout
+// is managed by PowerPoint.
 export function renderedTextReview(spec, pdfFile, { tolerancePt = 4 } = {}) {
   const pages = pdfPages(pdfFile);
   if (pages.length !== spec.slides.length) throw new Error('Rendered PDF page count mismatch');
@@ -44,13 +45,20 @@ export function renderedTextReview(spec, pdfFile, { tolerancePt = 4 } = {}) {
   const matchedIds = [];
   let matched = 0;
   let eligible = 0;
-  for (const [index, slide] of spec.slides.entries()) for (const object of slide.objects) {
-    if (object.kind !== 'text') continue;
+  for (const [index, slide] of spec.slides.entries()) for (const object of slide.objects.flatMap(item => item.kind === 'text' ? [item]
+    : item.kind === 'diagram' ? item.nodes.map(node => ({ ...node, id: `${item.id}-${node.id}-text`, kind: 'diagram-label' })) : [])) {
     const expected = tokens(object.text);
     if (expected.length < 2) continue;
     eligible++;
     const found = findWords(pages[index], expected, object.box);
-    if (!found) continue; // Font substitution and PDF extraction can differ; never invent a clipping claim.
+    if (!found) {
+      // Native diagram labels are short, isolated editable objects. A missing
+      // complete phrase is actionable, but it does not prove pixel clipping.
+      if (object.kind === 'diagram-label') issues.push({ slideId: slide.id, severity: 'major',
+        problem: `${object.id} is not fully extractable from the rendered PDF`,
+        change: 'Enlarge the node or shorten its label, then inspect the rendered slide', objectId: object.id });
+      continue; // Other text can differ because of font substitution or extraction order.
+    }
     matched++;
     matchedIds.push(object.id);
     const bounds = { xMin: object.box.x * 72, yMin: object.box.y * 72,
@@ -63,7 +71,31 @@ export function renderedTextReview(spec, pdfFile, { tolerancePt = 4 } = {}) {
       change: 'Enlarge or move the text box, or shorten the visible text', objectId: object.id,
       excessPt: Number(excess.toFixed(1)), spill });
   }
-  return { issues, matched, eligible, matchedIds, method: 'LibreOffice PDF text bounds via Poppler; unmatched text is not adjudicated' };
+  for (const [index, slide] of spec.slides.entries()) for (const table of slide.objects.filter(object => object.kind === 'table')) {
+    let renderedBottom = -Infinity;
+    for (const [rowIndex, row] of table.rows.entries()) for (const [columnIndex, cell] of row.entries()) {
+      const expected = tokens(cell);
+      if (expected.length < 3) continue;
+      eligible++;
+      const widths = table.columnWidths ?? Array(row.length).fill(table.box.w / row.length);
+      const cellBox = { x: table.box.x + widths.slice(0, columnIndex).reduce((sum, width) => sum + width, 0),
+        y: table.box.y + table.box.h * rowIndex / table.rows.length,
+        w: widths[columnIndex], h: table.box.h / table.rows.length };
+      const id = `${table.id}-r${rowIndex + 1}c${columnIndex + 1}`;
+      const bounds = findWords(pages[index], expected, cellBox);
+      if (bounds) { matched++; matchedIds.push(id); renderedBottom = Math.max(renderedBottom, bounds.yMax); }
+      else issues.push({ slideId: slide.id, severity: 'major',
+        problem: `${id} is not fully extractable from the rendered PDF`,
+        change: 'Shorten the cell text, reduce rows or enlarge the native table and re-render', objectId: id });
+    }
+    for (const source of slide.objects.filter(object => object.kind === 'text' && /sources/.test(object.id))) {
+      const overlapPt = renderedBottom - source.box.y * 72;
+      if (overlapPt > tolerancePt) issues.push({ slideId: slide.id, severity: 'major',
+        problem: `${table.id} rendered table text overlaps ${source.id} source line by ${overlapPt.toFixed(1)}pt`,
+        change: 'Shorten table cells or reduce rows while preserving a readable native font size', objectId: table.id });
+    }
+  }
+  return { issues, matched, eligible, matchedIds, method: 'LibreOffice PDF text bounds via Poppler; editable text spill and table/diagram text completeness, other unmatched text is not adjudicated' };
 }
 
 export function shrinkOverflowingText(spec, review, { minimumPt = 18 } = {}) {

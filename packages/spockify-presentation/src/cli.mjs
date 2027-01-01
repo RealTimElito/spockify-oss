@@ -42,7 +42,10 @@ async function main() {
       model, visionModel, imageModel,
       onProgress: (stage, detail) => process.stderr.write(`[Studio] ${stage}${detail ? ` ${JSON.stringify(detail)}` : ''}\n`),
     });
-    process.stdout.write(JSON.stringify({ status: result.status, accepted: result.accepted, pptxFile: result.final?.pptxFile, pdfFile: result.final?.pdfFile, projectFile: result.projectFile, stateFile: result.stateFile }, null, 2) + '\n');
+    process.stdout.write(JSON.stringify({ status: result.status, accepted: result.accepted, pptxFile: result.final?.pptxFile, pdfFile: result.final?.pdfFile,
+      projectFile: result.projectFile, stateFile: result.stateFile, issueCount: result.final?.issues?.length ?? 0,
+      advisoryVisualIssueCount: result.final?.advisoryVisualIssues?.length ?? 0, visionQualified: result.final?.visionQualified ?? false,
+      limitations: result.limitations.map(item => ({ stage: item.stage, reason: item.reason })) }, null, 2) + '\n');
     return;
   }
   if (command !== 'build' || !specArg || !outputArg) {

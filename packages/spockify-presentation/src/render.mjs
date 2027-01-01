@@ -54,6 +54,7 @@ function renderObject(pptx, slide, object, spec, specDir) {
       color: t.ink, fontFace: t.bodyFont, fontSize: object.fontSize ?? 15,
       fill: { color: 'FFFFFF' },
       rowH: b.h / object.rows.length,
+      colW: object.columnWidths,
       margin: 0.12, valign: 'mid',
       autoFit: false,
       bold: false,

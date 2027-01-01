@@ -40,6 +40,43 @@ function diagram(writer, slide, theme, layout, language) {
   const labels = slide.diagram?.nodes?.length ? slide.diagram.nodes : slide.points.slice(0, 5);
   if (labels.length < 2) throw new Error(`Slide ${slide.id} requires at least two diagram stages`);
   const count = labels.length;
+  if (layout === 'architecture' && slide.diagram?.edges?.length) {
+    const incoming = Array(count).fill(0);
+    const outgoing = Array.from({ length: count }, () => []);
+    for (const [from, to] of slide.diagram.edges) { incoming[to - 1]++; outgoing[from - 1].push(to - 1); }
+    const queue = incoming.map((degree, index) => degree === 0 ? index : -1).filter(index => index >= 0);
+    const levels = Array(count).fill(0);
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const index = queue[cursor];
+      for (const next of outgoing[index]) {
+        levels[next] = Math.max(levels[next], levels[index] + 1);
+        if (--incoming[next] === 0) queue.push(next);
+      }
+    }
+    if (queue.length !== count) throw new Error(`Slide ${slide.id} architecture diagram has cyclic edges`);
+    const columns = Math.max(...levels) + 1;
+    const grouped = Array.from({ length: columns }, () => []);
+    levels.forEach((column, index) => grouped[column].push(index));
+    const gap = 0.45;
+    const width = Math.min(2.85, (11.85 - (columns - 1) * gap) / columns);
+    const total = columns * width + (columns - 1) * gap;
+    const left = (13.333 - total) / 2;
+    const top = 1.98;
+    const areaHeight = 2.75;
+    const maxRows = Math.max(...grouped.map(group => group.length));
+    const height = maxRows > 2 ? 0.77 : 1.0;
+    const nodes = Array(count);
+    for (const [column, group] of grouped.entries()) {
+      const rowGap = (areaHeight - group.length * height) / (group.length + 1);
+      for (const [row, index] of group.entries()) nodes[index] = { id: `step-${index + 1}`, text: labels[index],
+        box: { x: left + column * (width + gap), y: top + rowGap * (row + 1) + height * row, w: width, h: height },
+        fill: theme.background, border: theme.accent, size: width < 2.25 ? 13 : width < 2.75 ? 15 : 17 };
+    }
+    writer.objects.push({ id: writer.id('diagram'), kind: 'diagram', box: { x: left, y: top, w: total, h: areaHeight }, nodes,
+      edges: slide.diagram.edges.map(([from, to]) => ({ from: `step-${from}`, to: `step-${to}` })) });
+    writer.text('diagram-message', slide.message, 0.88, 4.85, 11.6, 1.08, 23, { bold: true });
+    return;
+  }
   const gap = layout === 'architecture' ? 0.42 : 0.35;
   const preferredWidth = count === 2 ? 4.2 : count === 3 ? 3.65 : count === 4 ? 2.65 : 2.1;
   const width = Math.min(preferredWidth, (11.85 - (count - 1) * gap) / count);
@@ -106,22 +143,35 @@ export function compilePlan(plan, { id, assets = {}, specDir = '.' } = {}) {
         box: { x: 0.72, y: 1.85, w: 8.1, h: 4.62 }, altText: `${slide.message}. ${slide.chart.unit}`, showValues: true });
       w.rect('chart-divider', 9.18, 1.95, 0.035, 4.45, theme.accent);
       w.text('chart-insight', slide.message, 9.48, 2.12, 3.08, 2.0, 22, { bold: true });
-      w.points(slide.points, 9.48, 4.5, 3.0, { size: 14, gap: 0.72, limit: 2 });
+      w.points(slide.points, 9.48, 4.38, 3.0, { size: 13, gap: 1.12, limit: 2 });
       w.source();
     } else if (['table', 'risk'].includes(slide.layout) && slide.table) {
       const longMessage = slide.message.length > 115;
+      const needsTallRows = slide.table.some(row => row.some(cell => cell.length > 50));
+      const denseRisk = slide.layout === 'risk' && slide.table[0].length === 4 && slide.table.length >= 6;
+      const roleAccessTable = slide.layout === 'risk' && slide.table[0].length === 4
+        && /\brole\b/i.test(slide.table[0][0]) && /responsibilit/i.test(slide.table[0][1])
+        && /access/i.test(slide.table[0][2]);
+      const maxTableHeight = slide.sources?.length ? (longMessage ? 3.52 : 3.82) : (longMessage ? 3.88 : 4.32);
+      const fontSize = denseRisk ? (slide.sources?.length ? 12 : 12.5)
+        : slide.sources?.length && needsTallRows && slide.table.length >= 6 ? 13
+        : slide.table.length > 7 ? 12.5 : slide.table.length > 6 ? 13.5 : 15;
       w.text('table-message', slide.message, 0.72, longMessage ? 1.58 : 1.72, 11.9, longMessage ? 1.08 : 0.7, longMessage ? 18 : 22, { bold: true });
       w.objects.push({ id: w.id('table'), kind: 'table', rows: slide.table.map(row => [...row]),
-        box: { x: 0.73, y: longMessage ? 2.83 : 2.58, w: 11.88, h: Math.min(longMessage ? 3.52 : 3.82, slide.table.length * 0.58) },
-        fontSize: slide.table.length > 7 ? 12.5 : slide.table.length > 6 ? 13.5 : 15 });
+        box: { x: 0.73, y: longMessage ? 2.83 : 2.58, w: 11.88,
+          h: Math.min(maxTableHeight, denseRisk ? 4.05 : slide.table.length * (needsTallRows ? 0.72 : 0.58)) },
+        columnWidths: roleAccessTable ? [2.35, 3.05, 2.2, 4.28]
+          : denseRisk ? [2.25, 2.1, 2.25, 5.28]
+          : slide.layout === 'risk' && slide.table[0].length === 4 ? [3.0, 1.35, 1.35, 6.18] : undefined,
+        fontSize });
       w.source();
     } else if (slide.layout === 'comparison') {
       const half = Math.ceil(slide.points.length / 2);
       const comparison = slide.comparison ?? { leftLabel: slide.points[0] ?? 'CURRENT', leftPoints: slide.points.slice(1, half), rightLabel: slide.points[half] ?? 'FUTURE', rightPoints: slide.points.slice(half + 1) };
       w.rect('comparison-divider', 6.65, 1.85, 0.03, 4.02, theme.accent);
-      w.text('left-label', comparison.leftLabel, 0.8, 1.9, 5.2, 0.7, 26, { bold: true });
+      w.text('left-label', comparison.leftLabel, 0.8, 1.85, 5.2, 0.9, 26, { bold: true });
       w.points(comparison.leftPoints, 0.84, 2.82, 5.3, { size: 17, gap: comparison.leftPoints.length > 3 ? 0.76 : 1.0, limit: 4 });
-      w.text('right-label', comparison.rightLabel, 7.05, 1.9, 5.1, 0.7, 26, { bold: true, color: theme.accent });
+      w.text('right-label', comparison.rightLabel, 7.05, 1.85, 5.1, 0.9, 26, { bold: true, color: theme.accent });
       w.points(comparison.rightPoints, 7.09, 2.82, 5.1, { size: 17, gap: comparison.rightPoints.length > 3 ? 0.76 : 1.0, limit: 4 });
       w.text('comparison-message', slide.message, 0.8, 6.05, 11.8, 0.58, 18, { bold: true });
     } else if (slide.layout === 'summary') {

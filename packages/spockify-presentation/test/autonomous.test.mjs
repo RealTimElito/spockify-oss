@@ -2,23 +2,112 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { validatePlan, planPresentation, requestedSlideCount, languageForBrief, sourceIsGrounded, canonicalSource, revisionMatches } from '../src/planner.mjs';
 import { compilePlan } from '../src/layout.mjs';
 import { briefRequestsImage, imageRequestForSlide } from '../src/image-direction.mjs';
-import { StudioImageClient, parseModelJson } from '../src/model.mjs';
+import { StudioModelClient, StudioImageClient, parseModelJson } from '../src/model.mjs';
 import { audienceCopyIssues, deterministicReview, editorialReview } from '../src/review.mjs';
 import { runStudio } from '../src/workflow.mjs';
 import { createStudioServer } from '../src/server.mjs';
 import { ingestSources, ingestCoverImage, sourceBrief } from '../src/sources.mjs';
+import { numericTokens, numericKey, isProtocolStatus } from '../src/numeric-evidence.mjs';
 
 const slide = (id, layout, extra = {}) => ({ id, title: `${id} headline`, message: `${id} explains a decision`, layout,
   points: ['First implication', 'Second implication'], notes: `Explain ${id} with context.`, sources: [], ...extra });
 const plan = slides => ({ title: 'Distinct brief', audience: 'Executives', purpose: 'Decide a path',
   language: 'en', visualStyle: 'Scandinavian minimalism', narrative: 'Situation to decision', slides });
 const magickAvailable = !spawnSync('magick', ['--version'], { stdio: 'ignore' }).error;
+
+test('Swedish grouped budget figures preserve narrow and non-breaking spaces', () => {
+  assert.deepEqual(numericTokens('180\u202f000 USD och 108\u00a0000 USD'), ['180\u202f000', '108\u00a0000']);
+  assert.equal(numericKey('180\u202f000'), '180000');
+  assert.equal(numericKey('108\u00a0000'), '108000');
+});
+
+test('empty authorized provider answer retries the same model stage once', async () => {
+  let calls = 0;
+  const server = http.createServer((request, response) => {
+    calls++;
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ message: { content: calls === 1 ? '' : '{"ok":true}' } }] }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const client = new StudioModelClient({ baseUrl: `http://127.0.0.1:${server.address().port}`, model: 'test-model', maxAttempts: 2, timeoutMs: 2000 });
+    const retries = [];
+    const result = await client.complete([{ role: 'user', content: 'Return JSON.' }], { onRetry: item => retries.push(item) });
+    assert.equal(result.content, '{"ok":true}');
+    assert.equal(result.receipt.attempts, 2);
+    assert.equal(calls, 2);
+    assert.equal(retries[0].category, 'empty-provider-response');
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('conventional HTTP status examples are not treated as invented measurements', () => {
+  assert.equal(isProtocolStatus('403', 'Return 403, audit log'), true);
+  assert.equal(isProtocolStatus('503', 'HTTP 503 describes temporary unavailability'), true);
+  assert.equal(isProtocolStatus('403', '403 staff members'), false);
+  assert.equal(isProtocolStatus('403%', 'Return 403%'), false);
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'editorial', {
+    points: ['Return 403 for an unauthorized example.'],
+  }), slide('c', 'closing')]));
+  const { spec } = compilePlan(p);
+  assert.ok(!deterministicReview(p, spec, { slideCount: 3, noteCount: 3 }, 'Explain a fictional authenticated request API.')
+    .some(issue => issue.problem.includes('unsupported number')));
+});
+
+test('Swedish slide counts do not request generated pictures', () => {
+  assert.equal(briefRequestsImage('Skapa en presentation med tio bilder och talaranteckningar.'), false);
+  assert.equal(briefRequestsImage('Skapa en presentation med tio bilder och en originalillustration på omslaget.'), true);
+});
+
+test('a three-weekday pilot does not become an every-weekday schedule', () => {
+  const p = validatePlan({ ...plan([slide('a', 'cover'), slide('b', 'editorial', {
+    points: ['Två extra öppettimmar varje vardag.'],
+  }), slide('c', 'closing')]), language: 'sv' });
+  assert.ok(audienceCopyIssues(p, 'Pilot med två extra öppettimmar tre vardagar per vecka.')
+    .some(issue => issue.slideId === 'b' && issue.problem.includes('every weekday')));
+});
+
+test('prospective pilot copy does not promise guaranteed success', () => {
+  const p = validatePlan({ ...plan([slide('a', 'cover'), slide('b', 'risk', {
+    message: 'Åtgärderna ska säkerställa pilotens framgång.',
+    table: [['Risk', 'Åtgärd'], ['Bemanning', 'Verifiera kapacitet']],
+  }), slide('c', 'closing')]), language: 'sv' });
+  assert.ok(audienceCopyIssues(p, 'En föreslagen pilot med villkorat godkännande.')
+    .some(issue => issue.slideId === 'b' && issue.problem.includes('unqualified guarantee')));
+});
+
+test('conceptual architecture claims cannot promise data quality or full visibility', async () => {
+  const p = plan([slide('opening', 'cover'), slide('intake', 'editorial', {
+    message: 'Validation ensures data quality before triage.',
+  }), slide('decision', 'closing')]);
+  assert.ok(audienceCopyIssues(p).some(issue => issue.slideId === 'intake' && issue.problem.includes('unqualified guarantee')));
+  p.slides[1].message = 'Proposed observability provides full visibility into service failures.';
+  assert.ok(audienceCopyIssues(p).some(issue => issue.slideId === 'intake' && issue.problem.includes('unqualified guarantee')));
+  let calls = 0;
+  const fake = { complete: async () => ({ content: JSON.stringify({ message: ++calls === 1
+    ? 'Validation ensures data quality before triage.' : 'Validation can catch incomplete requests before triage.' }), receipt: { model: 'test' } }) };
+  const revised = await planPresentation(fake, 'Create a conceptual architecture presentation.', {
+    previousPlan: p, revision: 'Revise only slide ID 2 to qualify its claim.',
+  });
+  assert.equal(calls, 2);
+  assert.match(revised.plan.slides[1].message, /can catch/);
+  revised.plan.slides[1].notes = 'Service boundaries prevent accidental data leakage. The identity provider ensures that only authorized users can invoke each API.';
+  assert.ok(audienceCopyIssues(revised.plan).some(issue => issue.slideId === 'intake' && issue.problem.includes('unqualified guarantee')));
+});
+
+test('Swedish topic labels alone do not count as decision headings', () => {
+  const p = validatePlan({ ...plan([slide('a', 'cover'), slide('b', 'editorial', {
+    title: 'Budgetöversikt',
+  }), slide('c', 'closing')]), language: 'sv' });
+  assert.ok(audienceCopyIssues(p, 'Skapa en svensk ledningspresentation.')
+    .some(issue => issue.slideId === 'b' && issue.problem.includes('Generic slide title')));
+});
 
 test('supplied source is retained, grounded and verified before revision', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-sources-'));
@@ -51,6 +140,8 @@ test('supplied cover image rejects mislabeled bytes and records its original has
 
 test('literal model math escapes remain data for outline validation', () => {
   assert.equal(parseModelJson(String.raw`{"message":"\(T^2 \propto a^3\)"}`).message, String.raw`\(T^2 \propto a^3\)`);
+  assert.deepEqual(parseModelJson('{"id":"11","points":["Gate one"],"sources":[]'), { id: '11', points: ['Gate one'], sources: [] });
+  assert.throws(() => parseModelJson('{"id":"11","points":["unfinished'), /invalid JSON/);
 });
 
 test('slide detail accepts an exact requested slide from a wrapped multi-slide response', async () => {
@@ -439,13 +530,32 @@ test('explicit no-guarantee briefs reject absolute model claims before rendering
     const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
     const item = match ? p.slides.find(slide => slide.id === JSON.parse(match[1]).id) : null;
     if (item?.id === 'flow') flowCalls++;
-    if (flowCalls === 2 && item?.id === 'flow') assert.match(messages[1].content, /Remove absolute claims such as zero data loss/);
+    if (flowCalls === 2 && item?.id === 'flow') assert.match(messages[1].content, /Remove that claim from points and speaker notes/);
     return { content: JSON.stringify(item ? { points: item.id === 'flow' && flowCalls === 1 ? ['The queue guarantees zero data loss'] : item.points,
       notes: item.notes, sources: [], diagram: item.diagram } : p), receipt: { model: 'test' } };
   } };
   const result = await planPresentation(fake, 'Create a process presentation for engineers. Do not invent guarantees.');
   assert.equal(flowCalls, 2);
   assert.deepEqual(result.plan.slides[1].points, p.slides[1].points);
+});
+
+test('a final slide-detail attempt removes only unsupported secondary guarantee copy', async () => {
+  const p = plan([slide('opening', 'cover'), slide('recap', 'editorial'), slide('decision', 'closing')]);
+  let recapCalls = 0;
+  const events = [];
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    if (item?.id === 'recap') recapCalls++;
+    return { content: JSON.stringify(item ? { points: item.id === 'recap'
+      ? ['Keep the original brief for provenance.', 'Hashing guarantees identical output.'] : item.points,
+      notes: item.notes, sources: item.sources } : p), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a recap presentation. Do not invent guarantees.', { onCall: event => events.push(event) });
+  assert.equal(recapCalls, 3);
+  assert.deepEqual(result.plan.slides[1].points, ['Keep the original brief for provenance.']);
+  assert.equal(result.plan.slides[1].notes, p.slides[1].notes);
+  assert.ok(events.some(event => event.stage === 'guarantee-prune' && event.slideId === 'recap'));
 });
 
 test('targeted revision rejects an invented guarantee and preserves other slides', async () => {
@@ -462,6 +572,137 @@ test('targeted revision rejects an invented guarantee and preserves other slides
   assert.equal(result.plan.slides[1].message, 'Local queuing reduces the risk of lost handoffs.');
 });
 
+test('a revision retries an unsupported pilot-success promise without an explicit no-guarantees clause', async () => {
+  const p = plan([slide('opening', 'cover'), slide('risk', 'risk', {
+    table: [['Risk', 'Response'], ['Staffing', 'Verify capacity']],
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async () => {
+    calls++;
+    return { content: JSON.stringify({ ...p.slides[1], message: calls === 1
+      ? 'Risk controls ensure pilot success.' : 'Verify staffing before the pilot starts.' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a presentation proposing a conditional library pilot.', {
+    previousPlan: p, revision: 'Clarify the risk slide', affectedIds: ['risk'],
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.plan.slides[1].message, 'Verify staffing before the pilot starts.');
+});
+
+test('comparison alternatives cannot hide an unsupported guarantee', async () => {
+  const p = plan([slide('opening', 'cover'), slide('choice', 'comparison', {
+    comparison: { leftLabel: 'Checkpoint reuse', leftPoints: ['Reuses saved work'], rightLabel: 'Fresh retry', rightPoints: ['Repeats work'] },
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async () => {
+    calls++;
+    const updated = structuredClone(p.slides[1]);
+    updated.comparison.leftPoints = [calls === 1 ? 'Guarantees no duplicate rendering work' : 'Can reduce repeated rendering work'];
+    return { content: JSON.stringify(updated), receipt: { model: 'test' } };
+  } };
+  const brief = 'Create a comparison presentation. Do not invent guarantees.';
+  const result = await planPresentation(fake, brief, { previousPlan: p, revision: 'Clarify the comparison', affectedIds: ['choice'] });
+  assert.equal(calls, 2);
+  assert.deepEqual(result.plan.slides[1].comparison.leftPoints, ['Can reduce repeated rendering work']);
+  assert.ok(audienceCopyIssues({ ...p, slides: [p.slides[0], { ...p.slides[1], comparison: {
+    ...p.slides[1].comparison, leftPoints: ['Guarantees no duplicate rendering work'],
+  } }, p.slides[2]] }, brief).some(issue => issue.slideId === 'choice' && issue.problem.includes('guarantee')));
+});
+
+test('a negated determinism guarantee is allowed in a corrective revision', async () => {
+  const p = plan([slide('opening', 'cover'), slide('claim', 'editorial'), slide('decision', 'closing')]);
+  let calls = 0;
+  const corrected = 'Saved inputs and rendered outputs can be compared, with no automatic determinism guarantee.';
+  const fake = { complete: async () => {
+    calls++;
+    return { content: JSON.stringify({ ...p.slides[1], message: corrected }), receipt: { model: 'test' } };
+  } };
+  const brief = 'Create a technical presentation. Do not invent guarantees.';
+  const result = await planPresentation(fake, brief, { previousPlan: p, revision: 'Correct the unsupported claim', affectedIds: ['claim'] });
+  assert.equal(calls, 1);
+  assert.equal(result.plan.slides[1].message, corrected);
+  assert.ok(!audienceCopyIssues(result.plan, brief).some(issue => issue.problem.includes('unqualified guarantee')));
+});
+
+test('speaker notes cannot claim that verification ensures deterministic rendering', async () => {
+  const p = plan([slide('opening', 'cover'), slide('check', 'editorial'), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async () => {
+    calls++;
+    return { content: JSON.stringify({ ...p.slides[1], notes: calls === 1
+      ? 'Compare saved spec and PDF to ensure determinism.'
+      : 'Compare saved spec and PDF to detect discrepancies in the rendered output.' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a lecture about rendered verification.', {
+    previousPlan: p, revision: 'Correct the speaker note', affectedIds: ['check'],
+  });
+  assert.equal(calls, 2);
+  assert.ok(!audienceCopyIssues(result.plan, 'Create a lecture about rendered verification.')
+    .some(issue => issue.problem.includes('notes make an unqualified guarantee')));
+});
+
+test('a notes-only revision preserves the native table without re-emitting its JSON', async () => {
+  const p = plan([slide('opening', 'cover'), slide('comparison', 'table', {
+    table: [['Aspect', 'Resume', 'Restart'], ['Work', 'Reuse saved stage', 'Repeat work']],
+  }), slide('decision', 'closing')]);
+  const fake = { complete: async messages => {
+    assert.match(messages[0].content, /only the fields you change/);
+    return { content: JSON.stringify({ id: 'comparison', notes: 'Compare the two options and ask which stages can be reused safely.' }),
+      receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a lecture with a native comparison table.', {
+    previousPlan: p, revision: 'Improve only the speaker notes on slide ID comparison', affectedIds: ['comparison'],
+  });
+  assert.deepEqual(result.plan.slides[1].table, p.slides[1].table);
+  assert.equal(result.plan.slides[1].notes, 'Compare the two options and ask which stages can be reused safely.');
+});
+
+test('outline retry explicitly removes a false idempotency guarantee', async () => {
+  const good = plan([slide('opening', 'cover'), slide('lifecycle', 'process', {
+    diagram: { nodes: ['Submit', 'Queue', 'Render'] },
+  }), slide('decision', 'closing')]);
+  const bad = structuredClone(good);
+  bad.slides[1].message = 'A UUID guarantees idempotent processing.';
+  let outlines = 0;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    if (match) {
+      const item = good.slides.find(s => s.id === JSON.parse(match[1]).id);
+      return { content: JSON.stringify({ points: item.points, notes: item.notes, sources: item.sources, diagram: item.diagram }), receipt: { model: 'test' } };
+    }
+    outlines++;
+    if (outlines === 2) assert.match(user, /does not by itself guarantee idempotency/);
+    return { content: JSON.stringify(outlines === 1 ? bad : good), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(fake, 'Create a process presentation. Do not invent guarantees.');
+  assert.equal(outlines, 2);
+  assert.equal(result.plan.slides[1].message, good.slides[1].message);
+});
+
+test('outline retry keeps guarantee guidance after a later slide-count error', async () => {
+  const good = plan([slide('opening', 'cover'), slide('lifecycle', 'process', {
+    diagram: { nodes: ['Submit', 'Queue', 'Render'] },
+  }), slide('decision', 'closing')]);
+  const bad = structuredClone(good);
+  bad.slides[1].message = 'A UUID guarantees idempotent processing.';
+  let outlines = 0;
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    if (match) {
+      const item = good.slides.find(s => s.id === JSON.parse(match[1]).id);
+      return { content: JSON.stringify({ points: item.points, notes: item.notes, sources: item.sources, diagram: item.diagram }), receipt: { model: 'test' } };
+    }
+    outlines++;
+    if (outlines === 3) assert.match(user, /Earlier output also made an unsupported guarantee/);
+    return { content: JSON.stringify(outlines === 1 ? bad : outlines === 2
+      ? { ...good, slides: good.slides.slice(0, 2) } : good), receipt: { model: 'test' } };
+  } };
+  await planPresentation(fake, 'Create three slides about a process. Do not invent guarantees.');
+  assert.equal(outlines, 3);
+});
+
 test('multi-slide revision output is retried as one JSON object for the current slide', async () => {
   const p = plan([slide('opening', 'cover'), slide('choice', 'comparison', {
     comparison: { leftLabel: 'Pilot', leftPoints: ['Bounded scope'], rightLabel: 'Broad rollout', rightPoints: ['Higher reach'] },
@@ -469,7 +710,7 @@ test('multi-slide revision output is retried as one JSON object for the current 
   let calls = 0;
   const fake = { complete: async messages => {
     calls++;
-    assert.match(messages[0].content, /one complete JSON slide object with id choice/);
+    assert.match(messages[0].content, /one JSON object with id choice/);
     if (calls === 2) assert.match(messages[1].content, /exactly one complete JSON object for slide choice/);
     const updated = { ...p.slides[1], message: 'A bounded pilot tests the choice before a broad rollout.' };
     return { content: calls === 1 ? `${JSON.stringify(updated)}\n${JSON.stringify(p.slides[2])}` : JSON.stringify(updated), receipt: { model: 'test' } };
@@ -523,6 +764,145 @@ test('planning checkpoint resumes validated slides and rejects a different brief
   assert.ok(calls.includes('outline'));
 });
 
+test('a qualitative architecture outline replaces unsupported chart layouts and keeps checkpoints', async () => {
+  const outline = plan([slide('opening', 'cover'), slide('triage', 'chart', { title: 'Triage routing choice' }),
+    slide('observability', 'chart', { title: 'Observability and monitoring' }), slide('decision', 'closing')]);
+  const brief = 'Create a conceptual architecture presentation with no measured operating data.';
+  let checkpoint;
+  let calls = [];
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? JSON.parse(match[1]) : null;
+    calls.push(item?.id ?? 'outline');
+    return { content: JSON.stringify(item ? { points: [], notes: 'Explain the proposed structure and its limitations.', sources: [],
+      ...(item.layout === 'process' ? { diagram: { nodes: ['Receive', 'Route', 'Review'] } } : {}),
+      ...(item.layout === 'table' ? { table: [['Signal', 'Purpose'], ['Failures', 'Prompt investigation']] } : {}) } : outline), receipt: { model: 'test' } };
+  } };
+  const first = await planPresentation(fake, brief, { onCheckpoint: value => { checkpoint = value; } });
+  assert.deepEqual(first.plan.slides.map(item => item.layout), ['cover', 'process', 'table', 'closing']);
+  assert.deepEqual(checkpoint.outline.slides.map(item => item.layout), ['cover', 'process', 'table', 'closing']);
+  calls = [];
+  const resumed = await planPresentation(fake, brief, { checkpoint });
+  assert.deepEqual(calls, []);
+  assert.deepEqual(resumed.plan.slides, first.plan.slides);
+});
+
+test('failure recovery diagrams must show the event and the recovery action', () => {
+  const p = plan([slide('opening', 'cover'), slide('recovery', 'process', {
+    title: 'Failure and Recovery Strategy', diagram: { nodes: ['Intake', 'Triage Engine', 'Work-Order Processor'] },
+  }), slide('decision', 'closing')]);
+  assert.ok(audienceCopyIssues(p).some(issue => issue.slideId === 'recovery' && issue.problem.includes('lists components')));
+  p.slides[1].diagram.nodes = ['Queue timeout detected', 'Retry bounded delivery', 'Manual reconciliation', 'Verified recovery'];
+  assert.ok(!audienceCopyIssues(p).some(issue => issue.slideId === 'recovery' && issue.problem.includes('lists components')));
+});
+
+test('native architecture graph branches from explicit acyclic relations', () => {
+  const p = validatePlan(plan([slide('opening', 'cover'), slide('components', 'architecture', {
+    diagram: { nodes: ['Portal', 'Triage', 'Field team', 'Event bus', 'Identity'],
+      edges: [[5, 1], [1, 2], [2, 3], [2, 4]] },
+  }), slide('decision', 'closing')]));
+  const native = compilePlan(p).spec.slides[1].objects.find(object => object.kind === 'diagram');
+  assert.equal(native.edges.length, 4);
+  assert.deepEqual(native.edges.map(edge => [edge.from, edge.to]), [
+    ['step-5', 'step-1'], ['step-1', 'step-2'], ['step-2', 'step-3'], ['step-2', 'step-4'],
+  ]);
+  assert.ok(native.nodes[4].box.x < native.nodes[0].box.x);
+  assert.ok(native.nodes[2].box.y !== native.nodes[3].box.y);
+  assert.throws(() => validatePlan(plan([slide('opening', 'cover'), slide('components', 'architecture', {
+    diagram: { nodes: ['A', 'B'], edges: [[1, 2], [2, 1]] },
+  }), slide('decision', 'closing')])), /cycle/);
+});
+
+test('architecture revision adds explicit edges while preserving existing node labels', async () => {
+  const p = plan([slide('opening', 'cover'), slide('components', 'architecture', {
+    diagram: { nodes: ['Portal', 'Triage', 'Field team', 'Event bus'] },
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /requested explicit architecture relations/);
+    return { content: JSON.stringify(calls === 1 ? { message: 'Proposed components exchange requests and events.' }
+      : { diagram: { edges: [[1, 2], [2, 3], [2, 4]] } }), receipt: { model: 'test' } };
+  } };
+  const revised = await planPresentation(fake, 'Create a conceptual architecture presentation.', {
+    previousPlan: p, revision: 'Revise only slide ID 2. On slide 2 add explicit graph edges for the proposed component relations.',
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(revised.plan.slides[1].diagram.nodes, p.slides[1].diagram.nodes);
+  assert.deepEqual(revised.plan.slides[1].diagram.edges, [[1, 2], [2, 3], [2, 4]]);
+});
+
+test('note-only revision retries any native diagram change', async () => {
+  const p = plan([slide('opening', 'cover'), slide('components', 'architecture', {
+    diagram: { nodes: ['Portal', 'Triage', 'Field team'], edges: [[1, 2], [2, 3]] },
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /note-only revision/i);
+    return { content: JSON.stringify(calls === 1
+      ? { notes: 'Proposed components need review.', diagram: { edges: [[1, 2], [1, 3]] } }
+      : { notes: 'Proposed components need review.' }), receipt: { model: 'test' } };
+  } };
+  const revised = await planPresentation(fake, 'Create a conceptual architecture presentation.', {
+    previousPlan: p, revision: 'Revise only slide ID 2 speaker notes; this is a note-only correction.',
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(revised.plan.slides[1].diagram, p.slides[1].diagram);
+  assert.equal(revised.plan.slides[1].notes, 'Proposed components need review.');
+});
+
+test('diagram revision retries an overlong node list with a compact event path', async () => {
+  const p = plan([slide('opening', 'cover'), slide('recovery', 'process', {
+    title: 'Failure and Recovery Strategy', diagram: { nodes: ['Intake', 'Triage', 'Processor'] },
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /only 2–6 short node labels/);
+    return { content: JSON.stringify({ diagram: { nodes: calls === 1
+      ? ['Intake', 'Triage', 'Processor', 'Vendor', 'Store', 'Failure detected', 'Retry', 'Recovery']
+      : ['Timeout detected', 'Retry delivery', 'Fallback queue', 'Manual reconciliation'] } }), receipt: { model: 'test' } };
+  } };
+  const revised = await planPresentation(fake, 'Create a conceptual architecture presentation.', {
+    previousPlan: p, revision: 'Revise only slide ID 2 to show failure and recovery.',
+  });
+  assert.equal(calls, 2);
+  assert.equal(revised.plan.slides[1].diagram.nodes.length, 4);
+});
+
+test('an explicit native-table revision rejects a substituted comparison', async () => {
+  const p = plan([slide('opening', 'cover'), slide('triage', 'process', {
+    diagram: { nodes: ['Receive', 'Route', 'Review'] },
+  }), slide('decision', 'closing')]);
+  let calls = 0;
+  const fake = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /requested a native editable table/);
+    return { content: JSON.stringify(calls === 1 ? { layout: 'comparison', comparison: {
+      leftLabel: 'Human', leftPoints: ['Manual review'], rightLabel: 'Rules', rightPoints: ['Configured rules'],
+    } } : { layout: 'table', table: [{ header: ['Option', 'Tradeoff'], rows: [['Human', 'Needs staffing'], ['Rules', 'Needs validation']] }] }),
+    receipt: { model: 'test' } };
+  } };
+  const revised = await planPresentation(fake, 'Create a conceptual architecture presentation.', {
+    previousPlan: p, revision: 'Revise only slide ID 2. On slide 2 change the process chain to a native editable tradeoff table.',
+  });
+  assert.equal(calls, 2);
+  assert.equal(revised.plan.slides[1].layout, 'table');
+  assert.equal(revised.plan.slides[1].table.length, 3);
+  assert.deepEqual(revised.plan.slides[1].points, []);
+});
+
+test('role and access table leaves room for responsibility headers', () => {
+  const p = plan([slide('opening', 'cover'), slide('access', 'risk', { table: [
+    ['Role', 'Primary Responsibilities', 'Access Scope', 'Security Controls'],
+    ['Operator', 'Create and update repair requests', 'Read and write request data', 'Token and MFA'],
+  ] }), slide('decision', 'closing')]);
+  const native = compilePlan(p).spec.slides[1].objects.find(object => object.kind === 'table');
+  assert.deepEqual(native.columnWidths, [2.35, 3.05, 2.2, 4.28]);
+  assert.equal(native.columnWidths.reduce((sum, width) => sum + width, 0), native.box.w);
+});
+
 test('phase ordinals are labels rather than factual quantities', async () => {
   const p = plan([slide('opening', 'cover'), slide('phase', 'roadmap', { diagram: { nodes: ['Plan', 'Build'] } }), slide('decision', 'closing')]);
   const fake = { complete: async messages => {
@@ -565,11 +945,19 @@ test('known audience-copy defects are flagged and Swedish renderer labels are lo
   const repeatedTable = [['Year', 'Value'], ['A', 'B']];
   const tables = plan([slide('opening', 'cover'), slide('values', 'table', { table: repeatedTable }), slide('limits', 'risk', { table: repeatedTable }), slide('decision', 'closing')]);
   assert.ok(audienceCopyIssues(tables).some(issue => issue.slideId === 'limits' && issue.problem.includes('duplicates slide values')));
+  const repeatedChart = { type: 'bar', labels: ['Staffing', 'Security'], values: [108000, 27000], unit: '$' };
+  const charts = plan([slide('opening', 'cover'), slide('budget', 'chart', { chart: repeatedChart, sources: ['hypothetical planning assumptions'] }),
+    slide('evaluation', 'chart', { chart: repeatedChart, sources: ['hypothetical planning assumptions'] }), slide('decision', 'closing')]);
+  assert.ok(audienceCopyIssues(charts).some(issue => issue.slideId === 'evaluation' && issue.problem.includes('Native chart duplicates slide budget')));
   const vague = plan([slide('opening', 'cover'), slide('observations', 'summary', { title: 'Key Observations', message: '• First claim\n• Second claim' }), slide('decision', 'closing', { title: 'Closing' })]);
   assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'observations' && issue.problem.includes('bullet list')));
   assert.ok(audienceCopyIssues(vague).some(issue => issue.slideId === 'decision' && issue.problem.includes('Generic slide title')));
   const recommendation = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing', { title: 'Recommendation' })]);
   assert.ok(audienceCopyIssues(recommendation).some(issue => issue.slideId === 'decision' && issue.severity === 'major' && issue.problem.includes('Generic slide title')));
+  const sectionLabels = plan([slide('opening', 'cover'), slide('risk', 'summary', { title: 'Risk Assessment' }),
+    slide('decision', 'closing', { title: 'Closing & Next Steps' })]);
+  assert.ok(audienceCopyIssues(sectionLabels).some(issue => issue.slideId === 'risk' && issue.problem.includes('Generic slide title')));
+  assert.ok(audienceCopyIssues(sectionLabels).some(issue => issue.slideId === 'decision' && issue.problem.includes('Generic slide title')));
 });
 
 test('Swedish visible English role labels and generic closing titles trigger correction', () => {
@@ -644,6 +1032,21 @@ test('native review catches misaligned bullets, dense copy and small table text'
   assert.ok(issues.some(issue => issue.slideId === 'b' && issue.problem.includes('too dense')));
 });
 
+test('native review detects text covering an editable table or chart', () => {
+  const p = validatePlan(plan([slide('opening', 'cover'),
+    slide('data', 'chart', { chart: { type: 'bar', labels: ['A', 'B'], values: [10, 20], unit: 'cases' }, sources: ['Source supplied'] }),
+    slide('risks', 'table', { table: [['Risk', 'Response'], ['Delay', 'Human review']] }), slide('decision', 'closing')]));
+  const { spec } = compilePlan(p);
+  for (const id of ['data', 'risks']) {
+    const target = spec.slides.find(item => item.id === id);
+    const native = target.objects.find(object => ['chart', 'table'].includes(object.kind));
+    target.objects.push({ id: `${id}-intruding-text`, kind: 'text', box: { ...native.box, w: 0.6, h: 0.4 }, text: 'Blocks data', size: 18, color: 'FFFFFF' });
+  }
+  const issues = deterministicReview(p, spec, { slideCount: 4, noteCount: 4 });
+  assert.ok(issues.some(issue => issue.slideId === 'data' && issue.problem.includes('overlaps native chart')));
+  assert.ok(issues.some(issue => issue.slideId === 'risks' && issue.problem.includes('overlaps native table')));
+});
+
 test('native review compares editable chart and table data against the saved plan', () => {
   const p = validatePlan(plan([slide('a', 'cover'), slide('chart', 'chart', { chart: { type: 'bar', labels: ['A', 'B'], values: [10, 20], unit: 'cases' }, sources: ['Source supplied'] }), slide('table', 'table', { table: [['Risk', 'Response'], ['Delay', 'Review']] }), slide('decision', 'closing')]));
   const { spec } = compilePlan(p);
@@ -693,6 +1096,50 @@ test('supplied decimal facts remain whole during numerical grounding', async () 
   } };
   const result = await planPresentation(fake, 'Mercury has a semimajor axis of 57.9 million km.');
   assert.equal(result.plan.slides[1].message, 'Mercury has a semimajor axis of 57.9 million km.');
+});
+
+test('grouped budget figures ground native chart values without losing thousands', async () => {
+  const p = plan([slide('a', 'cover'), slide('budget', 'chart', {
+    chart: { type: 'bar', labels: ['Staffing', 'Security'], values: [108000, 27000], unit: '$' },
+    sources: ['hypothetical planning assumptions'],
+  }), slide('c', 'closing')]);
+  const fake = { complete: async messages => {
+    const user = messages[1].content;
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: item.sources, chart: item.chart } : p), receipt: { model: 'test' } };
+  } };
+  const brief = 'Create three slides with a native chart. Staffing $108,000 and security $27,000 are hypothetical planning assumptions.';
+  assert.deepEqual((await planPresentation(fake, brief)).plan.slides[1].chart.values, [108000, 27000]);
+  p.slides[1].chart.values = [108, 27];
+  await assert.rejects(planPresentation(fake, brief), /chart contains numbers not supplied/);
+  const { spec } = compilePlan(p);
+  assert.ok(deterministicReview(p, spec, { slideCount: 3, noteCount: 3 }, brief)
+    .some(issue => issue.severity === 'critical' && issue.problem.includes('chart values absent from the supplied brief')));
+});
+
+test('a Swedish native chart retains the brief’s planning source when the model omits its citation', async () => {
+  const p = { ...plan([slide('a', 'cover'), slide('budget', 'chart', {
+    chart: { type: 'bar', labels: ['Personal', 'Säkerhet'], values: [108000, 27000], unit: 'USD' },
+    sources: ['hypotetiska planeringsantaganden'],
+  }), slide('c', 'closing')]), language: 'sv' };
+  const fake = { complete: async messages => {
+    const match = messages[1].content.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: [], chart: item.chart } : p), receipt: { model: 'test' } };
+  } };
+  const brief = 'Skapa en presentation med tre bilder. Personal 108\u202f000 USD och säkerhet 27\u202f000 USD är hypotetiska planeringsantaganden.';
+  assert.deepEqual((await planPresentation(fake, brief)).plan.slides[1].sources, ['hypotetiska planeringsantaganden']);
+});
+
+test('deck slide count and grouped budget do not justify an invented staffing count', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'editorial', {
+    points: ['Only 12 full-time staff can cover the new hours.'],
+  }), slide('c', 'closing')]));
+  const { spec } = compilePlan(p);
+  const brief = 'Create 12 slides for a library. Outreach budget is $12,000. Do not invent staffing figures.';
+  assert.ok(deterministicReview(p, spec, { slideCount: 3, noteCount: 3 }, brief)
+    .some(issue => issue.slideId === 'b' && issue.problem.includes('Only 12 full-time staff')));
 });
 
 test('unsupported numerical claims in the outline trigger a corrected outline', async () => {
@@ -825,6 +1272,82 @@ test('a closing-only request preserves the other slides without model selection'
   assert.deepEqual(result.plan.slides.slice(0, 3), p.slides.slice(0, 3));
 });
 
+test('explicit slide ID wins over an incidental mention of conclusion', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing')]);
+  let calls = 0;
+  const model = { complete: async messages => {
+    calls++;
+    assert.match(messages[1].content, /Edit only slide analysis/);
+    return { content: JSON.stringify({ ...p.slides[1], title: 'The pilot needs observed service measures' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(model, 'Create a fictional pilot decision briefing.', {
+    previousPlan: p, revision: 'Revise only slide ID 2; make its conclusion specific. Keep slide 3 unchanged. Preserve the other slides.',
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.plan.slides[1].title, 'The pilot needs observed service measures');
+  assert.deepEqual(result.plan.slides[2], p.slides[2]);
+});
+
+test('named revision accepts a native table object when replacing a chart', async () => {
+  const p = plan([slide('opening', 'cover'), slide('data', 'chart', {
+    chart: { type: 'bar', labels: ['A', 'B'], values: [10, 20], unit: 'cases' }, sources: ['Source supplied'],
+  }), slide('decision', 'closing')]);
+  const model = { complete: async messages => {
+    assert.match(messages[1].content, /Edit only slide data/);
+    return { content: JSON.stringify({ id: 'data', layout: 'table', points: null,
+      title: 'The measures will guide the decision', message: 'Track observed service measures before deciding whether to expand.',
+      notes: 'Review the observation log with the board.', sources: [],
+      table: { columns: ['Measure', 'Method'], rows: [['Usage', 'Count visits during the pilot']] } }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(model, 'Create a chart with values 10 and 20. Source supplied.', {
+    previousPlan: p, revision: 'Revise only slide ID 2 into a native table; preserve other slides.',
+  });
+  assert.equal(result.plan.slides[1].layout, 'table');
+  assert.equal(result.plan.slides[1].chart, undefined);
+  assert.deepEqual(result.plan.slides[1].table, [['Measure', 'Method'], ['Usage', 'Count visits during the pilot']]);
+  assert.deepEqual(result.plan.slides[2], p.slides[2]);
+});
+
+test('a concise title request on closing does not impose a message shortening gate from another slide', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing')]);
+  const model = { complete: async messages => {
+    const id = messages[1].content.match(/Edit only slide ([a-z0-9-]+)/)?.[1];
+    const original = p.slides.find(slide => slide.id === id);
+    return { content: JSON.stringify({ ...original, title: id === 'decision' ? 'Approve only after the pilot gates pass' : 'The pilot needs observed service measures' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(model, 'Create a fictional pilot decision briefing.', {
+    previousPlan: p,
+    revision: 'Revise only slide ID 2 and slide ID 3. On slide 2 write a specific conclusion. On slide 3 use a concise closing title; preserve the current message.',
+  });
+  assert.equal(result.plan.slides[2].message, p.slides[2].message);
+  assert.equal(result.plan.slides[2].title, 'Approve only after the pilot gates pass');
+});
+
+test('a failed multi-slide revision reuses completed slide checkpoints', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing')]);
+  const brief = 'Create a fictional pilot decision briefing.';
+  const revision = 'Revise only slide ID 2 and slide ID 3; strengthen each decision message.';
+  let checkpoint;
+  const first = { complete: async messages => {
+    const id = messages[1].content.match(/Edit only slide ([a-z0-9-]+)/)?.[1];
+    if (id === 'decision') throw new Error('injected provider interruption');
+    return { content: JSON.stringify({ ...p.slides[1], title: 'The pilot needs observed service measures' }), receipt: { model: 'test' } };
+  } };
+  await assert.rejects(planPresentation(first, brief, { previousPlan: p, revision,
+    onCheckpoint: value => { checkpoint = structuredClone(value); } }), /injected provider interruption/);
+  assert.equal(checkpoint.completedSlides.analysis.title, 'The pilot needs observed service measures');
+  const calls = [];
+  const resumed = { complete: async messages => {
+    const id = messages[1].content.match(/Edit only slide ([a-z0-9-]+)/)?.[1];
+    calls.push(id);
+    return { content: JSON.stringify({ ...p.slides[2], title: 'Approve only after the pilot gates pass' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(resumed, brief, { previousPlan: p, revision, checkpoint });
+  assert.deepEqual(calls, ['decision']);
+  assert.deepEqual(result.receipt.reusedSlideIds, ['analysis']);
+  assert.equal(result.plan.slides[1].title, 'The pilot needs observed service measures');
+});
+
 test('a closing revision repairs repeated approval copy and carries its stop bullet into notes', async () => {
   const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing', {
     message: 'Approve a bounded pilot only after risk review and stop expansion if any critical control remains unresolved.',
@@ -903,6 +1426,36 @@ test('revision may retain an already correct named relation while fixing other c
 
 const renderToolsAvailable = ['libreoffice', 'pdfinfo', 'pdftoppm', 'magick'].every(command => !spawnSync(command, ['--version'], { stdio: 'ignore' }).error);
 
+test('unqualified visual findings stay advisory in persisted acceptance', { skip: !renderToolsAvailable }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-advisory-review-'));
+  const p = plan([slide('opening', 'cover'), slide('middle', 'editorial'), slide('decision', 'closing')]);
+  const model = { complete: async messages => {
+    const system = messages[0].content;
+    const user = messages[1].content;
+    if (system.includes('independent presentation')) return { content: '{"issues":[]}', receipt: { model: 'test' } };
+    const match = user.match(/Slide \d+ of \d+: (\{[^\n]+\})/);
+    const item = match ? p.slides.find(s => s.id === JSON.parse(match[1]).id) : null;
+    return { content: JSON.stringify(item ? { points: item.points, notes: item.notes, sources: item.sources } : p), receipt: { model: 'test' } };
+  } };
+  const visionModel = { complete: async messages => ({ content: JSON.stringify({ issues: [{ slideId: messages[0].content.match(/"slideId":"([^"]+)"/)?.[1], severity: 'major',
+    problem: 'Imagined visible overlap on this slide', change: 'Move a text box' }] }), receipt: { model: 'test' } }) };
+  try {
+    const result = await runStudio({ brief: 'Create a three-slide presentation for a fictional decision flow.',
+      projectDir: root, model, visionModel, maxCorrections: 1 });
+    assert.equal(result.status, 'partial');
+    assert.equal(result.final.pass, 1);
+    assert.equal(result.final.visionQualified, false);
+    assert.equal(result.final.reviewCounts.advisoryVisual, 3);
+    assert.equal(result.final.reviewCounts.qualifiedVisual, 0);
+    assert.equal(result.final.advisoryVisualIssues.length, 3);
+    assert.ok(!result.final.issues.some(issue => issue.problem.includes('Imagined visible overlap')));
+    const persisted = JSON.parse(fs.readFileSync(path.join(root, 'versions/0001/pass-1/acceptance.json'), 'utf8'));
+    assert.equal(persisted.accepted, false);
+    assert.equal(persisted.advisoryVisualIssues.length, 3);
+    assert.ok(!fs.existsSync(path.join(root, 'versions/0001/pass-2')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('persisted workflow builds, reviews, accepts and versions an editable presentation', { skip: !renderToolsAvailable }, async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-workflow-'));
   const basePlan = plan([
@@ -967,6 +1520,48 @@ test('persisted workflow builds, reviews, accepts and versions an editable prese
     assert.equal(rebuilt.status, 'accepted');
     assert.equal(imageCalls.length, 1);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'versions/0005/plan.json'), 'utf8')), JSON.parse(fs.readFileSync(path.join(root, 'versions/0004/plan.json'), 'utf8')));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('note-only workflow retains reviewed pass when correction tries to change native diagram', { skip: !renderToolsAvailable }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-note-scope-'));
+  const p = plan([slide('opening', 'cover'), slide('middle', 'architecture', {
+    diagram: { nodes: ['Portal', 'Triage', 'Team'], edges: [[1, 2], [2, 3]] },
+  }), slide('decision', 'closing')]);
+  let revising = false;
+  const model = { complete: async messages => {
+    const system = messages[0].content;
+    const user = messages[1].content;
+    let response;
+    if (system.includes('independent presentation proofreader')) response = { issues: revising && /Slide to proofread:\n\{"id":"middle"/.test(user)
+      ? [{ slideId: 'middle', severity: 'major', problem: 'Unsupported topology claim in notes', change: 'Add a graph edge' }] : [] };
+    else if (system.includes('independent presentation editor')) response = { issues: [] };
+    else if (system.includes('professional presentation editor')) response = user.includes('Correct these review findings')
+      ? { diagram: { edges: [[1, 2], [1, 3]] } } : { notes: 'The proposed interfaces require design review.' };
+    else if (system.includes('content editor for one slide')) {
+      const id = JSON.parse(user.match(/Slide \d+ of \d+: (\{[^\n]+\})/)?.[1] ?? '{}').id;
+      const item = p.slides.find(slide => slide.id === id);
+      response = { points: item.points, notes: item.notes, sources: [], diagram: item.diagram };
+    } else response = p;
+    return { content: JSON.stringify(response), receipt: { model: 'test' } };
+  } };
+  const visionModel = { complete: async () => ({ content: '{"issues":[]}', receipt: { model: 'test' } }) };
+  const brief = 'Create a conceptual architecture presentation for a fictional municipal service.';
+  try {
+    const first = await runStudio({ brief, projectDir: root, model, visionModel, visionQualified: true, maxCorrections: 0 });
+    assert.equal(first.status, 'accepted');
+    revising = true;
+    const second = await runStudio({ brief, projectDir: root, revision: 'Revise only slide ID 2 speaker notes; this is a note-only correction.',
+      model, visionModel, visionQualified: true });
+    assert.equal(second.status, 'partial');
+    assert.match(second.limitations.find(item => item.stage === 'applying-corrections').reason, /Note-only correction attempted/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'versions/0002/plan.json'), 'utf8')).slides[1].diagram.edges, [[1, 2], [2, 3]]);
+    assert.ok(!fs.existsSync(path.join(root, 'versions/0002/pass-2')));
+    const third = await runStudio({ brief, projectDir: root, revision: 'Revise only slide ID 2 to clarify topology.',
+      model, visionModel, visionQualified: true });
+    assert.equal(third.status, 'partial');
+    assert.match(third.limitations.find(item => item.stage === 'applying-corrections').reason, /native diagram relations/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, 'versions/0003/plan.json'), 'utf8')).slides[1].diagram.edges, [[1, 2], [2, 3]]);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 

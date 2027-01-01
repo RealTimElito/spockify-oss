@@ -1,7 +1,12 @@
 const sizes = { wide: '1344x768', square: '1024x1024', tall: '768x1344' };
 
 export function briefRequestsImage(brief) {
-  return String(brief).split(/[.!?\n]+/).some(sentence => {
+  const request = String(brief);
+  const slideCountIsSwedish = /\b(?:presentation|talaranteckningar|slides?|deck)\b/i.test(request);
+  const imageText = slideCountIsSwedish
+    ? request.replace(/\b(?:\d{1,2}|tre|fyra|fem|sex|sju|åtta|nio|tio|elva|tolv)\s+bilder\b/gi, 'bildsidor')
+    : request;
+  return imageText.split(/[.!?\n]+/).some(sentence => {
     if (/\b(?:no|without|avoid|do not|don't|ingen|inga|utan|undvik)\b[^.!?\n]{0,80}\b(?:image|images|photograph|photo|photos|illustration|illustrations|originalillustration|bild|bilder|foto|foton|fotografi)\b/i.test(sentence)) return false;
     return /\b(?:include|use|add|generate|create|show|använd|inkludera|skapa|visa)\b[^.!?\n]{0,150}\b(?:image|images|photograph|photo|photos|illustration|illustrations|originalillustration|bild|bilder|foto|foton|fotografi)\b/i.test(sentence);
   });

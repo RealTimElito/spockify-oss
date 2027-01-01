@@ -217,3 +217,120 @@ test('a visibly overlapping export is caught by native geometry when PDF text ca
       .some(issue => issue.problem.includes('overlaps')));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('rendered diagram labels are measured after export', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-diagram-label-test-'));
+  try {
+    const { spec } = loadSpec(example);
+    spec.slides = [{ id: 'diagram', title: 'Diagram label fixture', purpose: 'Check native diagram text', notes: 'Synthetic defect', objects: [
+      { id: 'flow', kind: 'diagram', box: { x: 1, y: 2.5, w: 4, h: 2 }, edges: [], nodes: [
+        { id: 'gate', text: 'Independent acceptance and operational readiness verification', size: 23,
+          box: { x: 1, y: 2.5, w: 2, h: 0.45 } },
+      ] },
+    ] }];
+    const beforeFile = path.join(dir, 'before.pptx');
+    await buildPresentation(spec, dir, beforeFile);
+    const before = renderedTextReview(spec, renderPreview(beforeFile, dir, 1).pdfFile);
+    assert.equal(before.eligible, 1);
+    assert.ok(before.issues.some(issue => issue.objectId === 'flow-gate-text'));
+    spec.slides[0].objects[0].nodes[0].box = { x: 1, y: 2.5, w: 4, h: 2 };
+    const afterFile = path.join(dir, 'after.pptx');
+    await buildPresentation(spec, dir, afterFile);
+    const after = renderedTextReview(spec, renderPreview(afterFile, dir, 1).pdfFile);
+    assert.equal(after.matched, 1);
+    assert.deepEqual(after.issues, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a wide native risk response column preserves the final rendered table cell', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-risk-table-test-'));
+  try {
+    const { spec } = loadSpec(example);
+    const rows = [
+      ['Risk', 'Likelihood', 'Impact', 'Mitigation Strategy'],
+      ['Staffing shortages', 'Medium', 'High', 'Cross-train existing staff and hire part-time evening assistants'],
+      ['Security incidents', 'Low', 'High', 'Install CCTV, schedule security patrols, and provide staff safety training'],
+      ['Facility downtime', 'Low', 'Medium', 'Pre-schedule maintenance, maintain backup power for critical systems'],
+      ['Low patron uptake', 'Medium', 'Medium', 'Targeted outreach campaigns and flexible hours based on usage data'],
+      ['Noise/zoning violations', 'Low', 'Low', 'Coordinate with local authorities, enforce quiet hours, and monitor compliance'],
+    ];
+    spec.slides = [{ id: 'risk', title: 'Risk response', purpose: 'Check full native table rendering', notes: 'Synthetic defect', objects: [
+      { id: 'risk-table', kind: 'table', rows, fontSize: 15, box: { x: 0.73, y: 2.58, w: 11.88, h: 3.48 } },
+    ] }];
+    const beforeFile = path.join(dir, 'before.pptx');
+    await buildPresentation(spec, dir, beforeFile);
+    const before = renderedTextReview(spec, renderPreview(beforeFile, dir, 1).pdfFile);
+    assert.ok(before.issues.some(issue => issue.objectId === 'risk-table-r6c4'));
+    const table = spec.slides[0].objects[0];
+    table.box.h = 4.32;
+    table.columnWidths = [3.0, 1.35, 1.35, 6.18];
+    const afterFile = path.join(dir, 'after.pptx');
+    await buildPresentation(spec, dir, afterFile);
+    const after = renderedTextReview(spec, renderPreview(afterFile, dir, 1).pdfFile);
+    assert.equal(after.matched, after.eligible);
+    assert.ok(!after.issues.some(issue => issue.objectId?.startsWith('risk-table')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a dense four-column technical failure table keeps its final row on the slide', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-technical-risk-test-'));
+  try {
+    const rows = [
+      ['Component', 'Failure Mode', 'Impact', 'Recovery Action'],
+      ['Queue', 'Message loss or duplication', 'Job loss or duplicate processing', 'Re-enqueue with deduplication logic'],
+      ['Planning Worker', 'Computation error', 'Incorrect job scheduling', 'Re-run planning with same brief'],
+      ['Renderer', 'Rendering crash', 'Missing or corrupted artifact', 'Retry rendering from last checkpoint'],
+      ['Artifact Store', 'Storage outage', 'Inaccessible artifacts', 'Failover to secondary store and re-store artifacts'],
+      ['Versioned Endpoint', 'Download failure', 'User cannot retrieve artifact', 'Serve cached version or trigger re-render'],
+    ];
+    const plan = { title: 'Failure boundaries', audience: 'Engineers', purpose: 'Review recovery', language: 'en',
+      visualStyle: 'technical', narrative: 'Failure to recovery', slides: [
+        { id: 'cover', title: 'Failure boundaries', message: 'Plan for recovery', layout: 'cover', points: [], notes: 'Introduce the design.', sources: [] },
+        { id: 'risk', title: 'Recover at each boundary', message: 'Each component isolates failures, allowing partial recovery and minimal impact.',
+          layout: 'risk', points: [], notes: 'Explain each row.', sources: [], table: rows },
+        { id: 'close', title: 'Review failure handling', message: 'Use checkpoints cautiously', layout: 'closing', points: [], notes: 'Close the lecture.', sources: [] },
+      ] };
+    const { spec } = compilePlan(plan);
+    spec.slides = [spec.slides[1]];
+    const table = spec.slides[0].objects.find(object => object.kind === 'table');
+    assert.deepEqual(table.columnWidths, [2.25, 2.1, 2.25, 5.28]);
+    const pptx = path.join(dir, 'technical-risk.pptx');
+    await buildPresentation(spec, dir, pptx);
+    const review = renderedTextReview(spec, renderPreview(pptx, dir, 1).pdfFile);
+    assert.equal(review.matched, review.eligible);
+    assert.ok(!review.issues.some(issue => issue.objectId?.startsWith('risk-table')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('rendered table text must clear the visible source line', async () => {
+  fs.mkdirSync(scratch, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(scratch, 'studio-table-source-test-'));
+  try {
+    const { spec } = loadSpec(example);
+    const rows = [
+      ['Measure', 'Observation method'],
+      ['User engagement', 'Track visitor counts and time spent in the evening hours via library check-in logs and access points'],
+      ['Staff experience', 'Conduct structured staff debriefs after each evening shift to capture workload and satisfaction'],
+      ['Security', 'Review incident reports and security camera logs for any incidents during evening hours'],
+      ['Outreach', 'Monitor participation in evening programs and collect informal feedback from attendees'],
+      ['Efficiency', 'Analyze energy usage and maintenance logs to assess cost per hour of operation'],
+    ];
+    spec.slides = [{ id: 'table', title: 'Measure the pilot', purpose: 'Check the source line', notes: 'Synthetic defect', objects: [
+      { id: 'measure-table', kind: 'table', rows, fontSize: 15, box: { x: 0.73, y: 2.58, w: 11.88, h: 3.82 } },
+      { id: 'table-sources', kind: 'text', text: 'Source: hypothetical planning assumptions', size: 10.5,
+        box: { x: 0.65, y: 6.62, w: 12, h: 0.42 } },
+    ] }];
+    const beforeFile = path.join(dir, 'before.pptx');
+    await buildPresentation(spec, dir, beforeFile);
+    const before = renderedTextReview(spec, renderPreview(beforeFile, dir, 1).pdfFile);
+    assert.ok(before.issues.some(issue => issue.problem.includes('rendered table text overlaps')));
+    spec.slides[0].objects[0].fontSize = 13;
+    const afterFile = path.join(dir, 'after.pptx');
+    await buildPresentation(spec, dir, afterFile);
+    const after = renderedTextReview(spec, renderPreview(afterFile, dir, 1).pdfFile);
+    assert.ok(!after.issues.some(issue => issue.problem.includes('rendered table text overlaps')));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

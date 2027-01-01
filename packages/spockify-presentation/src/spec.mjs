@@ -57,7 +57,13 @@ export function validateSpec(spec, specDir) {
           insist(series.labels.every(label => typeof label === 'string' && label.length <= 100) && series.values.every(Number.isFinite), `${object.id} has invalid chart data`);
         }
       }
-      if (object.kind === 'table') insist(Array.isArray(object.rows) && object.rows.length > 0 && object.rows.length <= 20 && object.rows.every(row => Array.isArray(row) && row.length > 0 && row.length <= 8 && row.every(cell => typeof cell === 'string' && cell.length <= 300)), `${object.id} has invalid table rows`);
+      if (object.kind === 'table') {
+        insist(Array.isArray(object.rows) && object.rows.length > 0 && object.rows.length <= 20 && object.rows.every(row => Array.isArray(row) && row.length > 0 && row.length <= 8 && row.every(cell => typeof cell === 'string' && cell.length <= 300)), `${object.id} has invalid table rows`);
+        if (object.columnWidths !== undefined) insist(Array.isArray(object.columnWidths) && object.columnWidths.length === object.rows[0].length
+          && object.columnWidths.every(width => Number.isFinite(width) && width > 0)
+          && Math.abs(object.columnWidths.reduce((sum, width) => sum + width, 0) - object.box.w) < 0.01,
+        `${object.id} column widths must match the table box`);
+      }
       if (object.kind === 'diagram') {
         insist(Array.isArray(object.nodes) && object.nodes.length > 0 && object.nodes.length <= 20, `${object.id} needs diagram nodes`);
         const nodeIds = new Set();

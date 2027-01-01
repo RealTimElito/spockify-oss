@@ -52,7 +52,8 @@ export class StudioModelClient {
       }
       const parsed = JSON.parse(body);
       const content = isOllama ? parsed.message?.content : parsed.choices?.[0]?.message?.content;
-      if (typeof content !== 'string' || !content.trim()) throw new Error(`Studio model ${this.model} returned no answer text`);
+      if (typeof content !== 'string' || !content.trim())
+        throw Object.assign(new Error(`Studio model ${this.model} returned no answer text`), { code: 'EMPTY_RESPONSE' });
       return { content, receipt: { provider: isOllama ? 'ollama' : 'spockify-openai-compatible', model: this.model,
         endpoint: url, startedAt: new Date(started).toISOString(), durationMs: Date.now() - started,
         responseId: parsed.id ?? null, usage: parsed.usage ?? null, responseBytes: body.length, attempts: attempt } };
@@ -63,8 +64,9 @@ export class StudioModelClient {
         : error?.status === 429 ? 'provider-queue'
         : [500, 502, 503].includes(error?.status) ? 'provider-unavailable'
         : error?.status ? 'provider-rejected'
+        : error?.code === 'EMPTY_RESPONSE' ? 'empty-provider-response'
         : error instanceof TypeError || error?.name === 'AbortError' ? 'transport-failure' : 'invalid-response';
-      const retryable = ['request-timeout', 'upstream-timeout', 'provider-queue', 'provider-unavailable', 'transport-failure'].includes(category);
+      const retryable = ['request-timeout', 'upstream-timeout', 'provider-queue', 'provider-unavailable', 'transport-failure', 'empty-provider-response'].includes(category);
       const reason = timedOut ? `Studio model ${this.model} timed out after ${this.timeoutMs} ms at ${url}` : error.message;
       if (!retryable || attempt === this.maxAttempts) {
         const terminal = new Error(`${reason} [${category}; attempt ${attempt}/${this.maxAttempts}]`);
@@ -115,13 +117,17 @@ export class StudioImageClient {
 
 export function parseModelJson(content) {
   const raw = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  try { return JSON.parse(raw); } catch (error) {
-    // Models sometimes emit literal LaTeX escapes inside otherwise valid JSON.
-    // Preserve the backslash as data so the planner can validate or reject the copy.
-    const escaped = raw.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
-    if (escaped !== raw) {
-      try { return JSON.parse(escaped); } catch { /* report the original parse failure below */ }
+  // Models sometimes emit literal LaTeX escapes or omit only the final root
+  // brace. Repair neither missing data nor unfinished strings/arrays.
+  const escaped = raw.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
+  const candidates = escaped === raw ? [raw] : [raw, escaped];
+  for (const candidate of candidates) {
+    try { return JSON.parse(candidate); } catch { /* try a bounded syntax repair */ }
+    if (candidate.startsWith('{') && !candidate.endsWith(',')) {
+      try { return JSON.parse(`${candidate}}`); } catch { /* validation will receive an error below */ }
     }
-    throw new Error(`Studio model returned invalid JSON: ${error.message}; preview: ${raw.slice(0, 240)}`);
   }
+  let message;
+  try { JSON.parse(raw); } catch (error) { message = error.message; }
+  throw new Error(`Studio model returned invalid JSON: ${message}; preview: ${raw.slice(0, 240)}`);
 }

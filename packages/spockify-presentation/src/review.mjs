@@ -1,4 +1,5 @@
 import { parseModelJson } from './model.mjs';
+import { numericTokens, numericKey, numericValue, isProtocolStatus } from './numeric-evidence.mjs';
 
 const severities = new Set(['critical', 'major', 'minor']);
 const luminance = color => {
@@ -34,12 +35,20 @@ export function audienceCopyIssues(plan, brief = '') {
   const issues = [];
   const seenPoints = new Map();
   const seenTables = new Map();
+  const seenCharts = new Map();
   const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
-  const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
+  const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|ensure(?:s|d)?\s+(?:\w+\s+){0,3}(?:success|determinism|identical outputs?|data quality|minimal downtime)|ensure(?:s|d)?\s+that\s+only\s+authorized\s+users|prevent(?:s|ed)?\s+(?:accidental\s+)?data leakage|(?:provide|deliver|give|offer|enable)(?:s|d)?\s+full visibility|säkerställ(?:a|er|s)?\s+(?:\w+\s+){0,3}framgång|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
+  const noGuaranteesRequested = /(?:do not invent|avoid|no)\b[^.!?\n]{0,100}\bguarantees?\b/i.test(brief);
   const claimedEvidence = /\b(?:feedback|surveys?|research|studies|interviews?|observations?)\s+(?:shows?|indicates?|suggests?|confirms?|found|demonstrates?)\b/i;
+  const limitedWeekdays = /\b(?:three|3)\s+weekdays?\s+(?:per|a)\s+week|\b(?:tre|3)\s+vardagar\s+(?:per|i)\s+vecka/i.test(brief);
   for (const slide of plan.slides) {
+    if (limitedWeekdays && !/\b(?:every weekday|varje vardag)\b/i.test(brief)
+      && /\b(?:every weekday|varje vardag)\b/i.test([slide.title, slide.message, ...slide.points, slide.notes].join(' ')))
+      issues.push({ slideId: slide.id, severity: 'major', problem: 'Slide says every weekday although the brief limits the pilot to three weekdays per week', change: 'State the three-weekday schedule exactly as supplied' });
     if (/^(?:closing|conclusion|recommendation|summary|overview|key observations|next steps|executive summary)$/i.test(slide.title.trim())
-      || plan.language === 'sv' && /^(?:nästa steg|rekommendation|sammanfattning|avslutning|översikt)$/i.test(slide.title.trim()))
+      || !['cover', 'section'].includes(slide.layout)
+        && /^(?:[\p{L}\p{N}'-]+[\s&–-]+){0,5}(?:overview|context|alternatives|assessment|criteria|implications|diagram|timeline|chart|assumptions|gates|next steps)$/iu.test(slide.title.trim())
+      || plan.language === 'sv' && /^(?:nästa steg|rekommendation|sammanfattning|avslutning|översikt|mål och omfattning|budgetöversikt|riskhantering|beslutsflöde|ansvarsfördelning|tidslinje|utvärderingsplan|villkor för godkännande)$/i.test(slide.title.trim()))
       issues.push({ slideId: slide.id, severity: 'major', problem: `Generic slide title does not state its conclusion: ${slide.title}`, change: 'Use a concise title that communicates this slide’s supported finding, decision or action' });
     if (/(?:^|\n)\s*[-•*]\s/.test(slide.message))
       issues.push({ slideId: slide.id, severity: 'major', problem: 'Slide message is a bullet list rather than one audience-facing takeaway', change: 'Write one concise supported sentence; keep distinct evidence in the points' });
@@ -49,18 +58,37 @@ export function audienceCopyIssues(plan, brief = '') {
       if (previous) issues.push({ slideId: slide.id, severity: 'major', problem: `Native table duplicates slide ${previous} despite a different slide purpose`, change: 'Use a distinct table that supports this slide’s purpose, or choose a more suitable layout' });
       else seenTables.set(key, slide.id);
     }
+    if (slide.chart) {
+      const key = JSON.stringify({ type: slide.chart.type, labels: slide.chart.labels, values: slide.chart.values, unit: slide.chart.unit });
+      const previous = seenCharts.get(key);
+      if (previous) issues.push({ slideId: slide.id, severity: 'major', problem: `Native chart duplicates slide ${previous} despite a different slide purpose`, change: 'Use a distinct supported data comparison or replace this chart with a more suitable layout' });
+      else seenCharts.set(key, slide.id);
+    }
     if (['architecture', 'process', 'timeline', 'roadmap'].includes(slide.layout) && (slide.message.match(/(?:→|->|⇒|➜)/g) ?? []).length >= 2)
       issues.push({ slideId: slide.id, severity: 'major', problem: 'The slide message repeats diagram stages instead of stating an implication or decision', change: 'Keep stage labels in the native diagram; make the message a concise audience-facing takeaway grounded in the brief' });
+    if (/\b(?:failure|fault|outage)\b/i.test(slide.title) && /\b(?:recovery|resilience|fallback)\b/i.test(slide.title)
+      && slide.diagram?.nodes?.length) {
+      const path = slide.diagram.nodes.join(' ');
+      if (!/\b(?:failure|fault|outage|timeout|error|detect|alert)\b/i.test(path)
+        || !/\b(?:recover|recovery|retry|fallback|reconcile|restore|manual review)\b/i.test(path))
+        issues.push({ slideId: slide.id, severity: 'major', problem: 'Failure and recovery diagram lists components without a failure event and recovery action', change: 'Use native diagram nodes to show a specific failure or detection event followed by retry, fallback, reconciliation or verified recovery' });
+    }
     if (['chart', 'table'].includes(slide.layout) && /^(?:(?:a|the|this)\s+)?(?:(?:line|bar|doughnut|native)\s+)?(?:chart|table)\s+(?:of|showing|comparing)\b/i.test(slide.message.trim()))
       issues.push({ slideId: slide.id, severity: 'major', problem: 'The slide message describes a chart or table instead of explaining what the evidence means', change: 'State the supported comparison or decision; keep chart/table identification in labels and notes' });
     if (['risk', 'table'].includes(slide.layout) && /^(?:risktabell|riskmatris|risk table|risk matrix)\s+(?:med|with|of)\b/i.test(slide.message.trim()))
       issues.push({ slideId: slide.id, severity: 'major', problem: 'The slide message names the risk table instead of explaining its decision implication', change: 'State what the risks and responses mean for the decision; leave the table structure in the native object' });
-    for (const [field, value] of [['title', slide.title], ['message', slide.message], ...slide.points.map((point, index) => [`point ${index + 1}`, point])]) {
+    for (const [field, value] of [['title', slide.title], ['message', slide.message], ...slide.points.map((point, index) => [`point ${index + 1}`, point]),
+      ...(slide.table ?? []).flat().map((cell, index) => [`table cell ${index + 1}`, cell]),
+      ...Object.entries(slide.comparison ?? {}).flatMap(([side, entries]) => (Array.isArray(entries) ? entries : [entries]).map((entry, index) => [`${side} ${index + 1}`, entry]))]) {
       if (metaCopy.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} describes the presentation instead of the subject: ${value.slice(0, 130)}`, change: 'Replace production instructions with a specific audience-facing claim or decision' });
-      if (unsupportedGuarantee.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });
+      const assertiveCopy = String(value).replace(/\b(?:does not|cannot|never|not)\s+guarantee(?:s|d)?\b|\bno\s+(?:[\w-]+\s+){0,4}guarantee(?:s|d)?\b/gi, '');
+      if (unsupportedGuarantee.test(assertiveCopy) || noGuaranteesRequested && /\b(?:guarantee(?:s|d|ing)?|zero data loss)\b/i.test(assertiveCopy))
+        issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });
       if (brief && !slide.sources?.length && claimedEvidence.test(value) && !claimedEvidence.test(brief))
         issues.push({ slideId: slide.id, severity: 'major', problem: `${field} asserts evidence absent from the supplied brief: ${value.slice(0, 130)}`, change: 'Remove the unsupported evidence claim or replace it with a clearly proposed action' });
     }
+    if (unsupportedGuarantee.test(slide.notes))
+      issues.push({ slideId: slide.id, severity: 'major', problem: `notes make an unqualified guarantee: ${slide.notes.slice(0, 130)}`, change: 'Explain what the check can detect without promising a guaranteed outcome' });
     if (plan.language === 'sv' && /^(?:source|sources|overview|executive summary|recommendation|next steps|implementation path|roadmap)$/i.test(slide.title.trim())) {
       issues.push({ slideId: slide.id, severity: 'major', problem: `English section title in Swedish presentation: ${slide.title}`, change: 'Use a natural Swedish title that communicates this slide’s purpose' });
     }
@@ -178,14 +206,18 @@ export function deterministicReview(plan, spec, checks, brief = '', rendered = n
     for (let a = 0; a < textObjects.length; a++) for (let b = a + 1; b < textObjects.length; b++) {
       if (overlap(textObjects[a].box, textObjects[b].box) > 0.03) issues.push({ slideId: slide.id, severity: 'major', problem: `${textObjects[a].id} overlaps ${textObjects[b].id}`, change: 'Separate text boxes' });
     }
+    for (const text of textObjects) for (const native of slide.objects.filter(object => ['chart', 'table'].includes(object.kind))) {
+      if (overlap(text.box, native.box) > 0.03)
+        issues.push({ slideId: slide.id, severity: 'major', problem: `${text.id} overlaps native ${native.kind} ${native.id}`, change: 'Move or shorten the editable text so the native chart or table remains readable' });
+    }
     if (slide.sources?.join(' · ').length > 242) issues.push({ slideId: slide.id, severity: 'major', problem: 'Visible source line is truncated', change: 'Shorten citation labels or split them across the slide' });
     if (brief) {
-      const sourceBrief = brief.replace(/https?:\/\/[^\s)]+/g, '').replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '');
-      const originalNumbers = (sourceBrief.match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
+      const sourceBrief = brief.replace(/https?:\/\/[^\s)]+/g, '').replace(/\b\d{1,2}[- ]?(?:slides?|bilder?)\b/gi, '');
+      const originalNumbers = numericTokens(sourceBrief).map(numericKey);
       const planSlide = planned;
       for (const sentence of [planSlide.title, planSlide.message, ...planSlide.points, planSlide.notes].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
-        const numbers = sentence.match(/\b\d+(?:[.,]\d+)?%?/g) ?? [];
-        if (numbers.some(value => !originalNumbers.includes(value.replace(',', '.')) && !originalNumbers.some(input => Number(input) === Number(value.replace(',', '.')))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) {
+        const numbers = numericTokens(sentence).filter(value => !isProtocolStatus(value, sentence));
+        if (numbers.some(value => !originalNumbers.includes(numericKey(value)) && !originalNumbers.some(input => Number(input) === Number(numericKey(value)))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) {
           issues.push({ slideId: slide.id, severity: 'major', problem: `Unqualified number in model-authored text: ${sentence.trim().slice(0, 120)}`, change: 'Remove the unsupported number or visibly label it as a hypothetical proposal' });
         }
       }
@@ -198,6 +230,11 @@ export function deterministicReview(plan, spec, checks, brief = '', rendered = n
         || JSON.stringify(chart.series[0].labels) !== JSON.stringify(planned.chart.labels)
         || JSON.stringify(chart.series[0].values) !== JSON.stringify(planned.chart.values))
         issues.push({ slideId: slide.id, severity: 'critical', problem: `${chart.id} rendered chart data differs from the saved plan`, change: 'Rebuild the editable chart from verified plan labels, values and unit' });
+      if (brief) {
+        const supplied = numericTokens(brief.replace(/https?:\/\/[^\s)]+/g, '').replace(/\b\d{1,2}[- ]?(?:slides?|bilder?)\b/gi, '')).map(numericValue);
+        if (chart.series.some(series => series.values.some(value => !supplied.some(input => Math.abs(input - value) <= Math.max(0.01, Math.abs(input) * 0.002)))))
+          issues.push({ slideId: slide.id, severity: 'critical', problem: `${chart.id} contains chart values absent from the supplied brief`, change: 'Use only verified source values in the editable chart' });
+      }
     }
     for (const table of slide.objects.filter(object => object.kind === 'table')) {
       if (!planned.table || JSON.stringify(table.rows) !== JSON.stringify(planned.table))
