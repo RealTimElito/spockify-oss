@@ -93,6 +93,15 @@ test('a staffing option cannot guarantee reliability or service quality', () => 
     .some(issue => issue.slideId === 'b' && issue.problem.includes('unqualified guarantee')));
 });
 
+test('a warning against guarantees does not itself fail review', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'editorial', {
+    notes: 'Avoid claiming either model guarantees service quality; use the pilot to test coverage. Dedicated staff can offer steadier hours if funded.',
+  }), slide('c', 'closing')]));
+  assert.ok(!audienceCopyIssues(p).some(issue => issue.slideId === 'b' && issue.problem.includes('unqualified guarantee')));
+  p.slides[1].notes += ' Dedicated staff guarantees service quality.';
+  assert.ok(audienceCopyIssues(p).some(issue => issue.slideId === 'b' && issue.problem.includes('unqualified guarantee')));
+});
+
 test('conceptual architecture claims cannot promise data quality or full visibility', async () => {
   const p = plan([slide('opening', 'cover'), slide('intake', 'editorial', {
     message: 'Validation ensures data quality before triage.',

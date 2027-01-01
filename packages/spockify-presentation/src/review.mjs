@@ -38,6 +38,9 @@ export function audienceCopyIssues(plan, brief = '') {
   const seenCharts = new Map();
   const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
   const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance|reliability|service quality)|ensure(?:s|d)?\s+(?:\w+\s+){0,3}(?:success|determinism|identical outputs?|data quality|minimal downtime)|ensure(?:s|d)?\s+that\s+only\s+authorized\s+users|prevent(?:s|ed)?\s+(?:accidental\s+)?data leakage|(?:provide|deliver|give|offer|enable)(?:s|d)?\s+full visibility|säkerställ(?:a|er|s)?\s+(?:\w+\s+){0,3}framgång|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
+  const assertiveCopy = value => String(value)
+    .replace(/\b(?:does not|cannot|never|not)\s+guarantee(?:s|d)?\b|\bno\s+(?:[\w-]+\s+){0,4}guarantee(?:s|d)?\b/gi, '')
+    .replace(/\bavoid\s+(?:claiming|saying|stating)\s+(?:[\w-]+\s+){0,5}guarantee(?:s|d)?\b/gi, '');
   const noGuaranteesRequested = /(?:do not invent|avoid|no)\b[^.!?\n]{0,100}\bguarantees?\b/i.test(brief);
   const claimedEvidence = /\b(?:feedback|surveys?|research|studies|interviews?|observations?)\s+(?:shows?|indicates?|suggests?|confirms?|found|demonstrates?)\b/i;
   const assertsEvidence = value => [...String(value).matchAll(new RegExp(claimedEvidence.source, 'gi'))].some(match => {
@@ -85,13 +88,13 @@ export function audienceCopyIssues(plan, brief = '') {
       ...(slide.table ?? []).flat().map((cell, index) => [`table cell ${index + 1}`, cell]),
       ...Object.entries(slide.comparison ?? {}).flatMap(([side, entries]) => (Array.isArray(entries) ? entries : [entries]).map((entry, index) => [`${side} ${index + 1}`, entry]))]) {
       if (metaCopy.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} describes the presentation instead of the subject: ${value.slice(0, 130)}`, change: 'Replace production instructions with a specific audience-facing claim or decision' });
-      const assertiveCopy = String(value).replace(/\b(?:does not|cannot|never|not)\s+guarantee(?:s|d)?\b|\bno\s+(?:[\w-]+\s+){0,4}guarantee(?:s|d)?\b/gi, '');
-      if (unsupportedGuarantee.test(assertiveCopy) || noGuaranteesRequested && /\b(?:guarantee(?:s|d|ing)?|zero data loss)\b/i.test(assertiveCopy))
+      const asserted = assertiveCopy(value);
+      if (unsupportedGuarantee.test(asserted) || noGuaranteesRequested && /\b(?:guarantee(?:s|d|ing)?|zero data loss)\b/i.test(asserted))
         issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });
       if (brief && !slide.sources?.length && assertsEvidence(value) && !claimedEvidence.test(brief))
         issues.push({ slideId: slide.id, severity: 'major', problem: `${field} asserts evidence absent from the supplied brief: ${value.slice(0, 130)}`, change: 'Remove the unsupported evidence claim or replace it with a clearly proposed action' });
     }
-    if (unsupportedGuarantee.test(slide.notes))
+    if (unsupportedGuarantee.test(assertiveCopy(slide.notes)))
       issues.push({ slideId: slide.id, severity: 'major', problem: `notes make an unqualified guarantee: ${slide.notes.slice(0, 130)}`, change: 'Explain what the check can detect without promising a guaranteed outcome' });
     if (plan.language === 'sv' && /^(?:source|sources|overview|executive summary|recommendation|next steps|implementation path|roadmap)$/i.test(slide.title.trim())) {
       issues.push({ slideId: slide.id, severity: 'major', problem: `English section title in Swedish presentation: ${slide.title}`, change: 'Use a natural Swedish title that communicates this slide’s purpose' });
