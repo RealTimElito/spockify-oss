@@ -618,6 +618,16 @@ test('contrast review uses the actual text panel and catches low contrast inside
   assert.ok(issues.some(issue => issue.problem.startsWith('b-unreadable has insufficient')));
 });
 
+test('unsupported feedback evidence in a source-free fictional brief is flagged', () => {
+  const p = validatePlan(plan([slide('a', 'cover', { points: ['Stakeholder feedback indicates strong support for a trial.'] }), slide('b', 'editorial'), slide('c', 'closing')]));
+  const { spec } = compilePlan(p);
+  const brief = 'Create three slides for a fictional library pilot using qualitative claims only.';
+  const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 }, brief);
+  assert.ok(issues.some(issue => issue.slideId === 'a' && issue.severity === 'major' && issue.problem.includes('evidence absent')));
+  assert.ok(!deterministicReview(p, spec, { slideCount: 3, noteCount: 3 }, `${brief} Stakeholder feedback indicates strong support for a trial.`)
+    .some(issue => issue.problem.includes('evidence absent')));
+});
+
 test('native review catches misaligned bullets, dense copy and small table text', () => {
   const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'table', { table: [['Risk', 'Response'], ['Delay', 'Human review']] }), slide('c', 'closing')]));
   const { spec } = compilePlan(p);

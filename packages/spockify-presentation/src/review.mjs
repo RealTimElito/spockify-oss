@@ -30,12 +30,13 @@ function textBackground(slide, object, theme) {
 }
 const normalizedCopy = value => String(value).toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-export function audienceCopyIssues(plan) {
+export function audienceCopyIssues(plan, brief = '') {
   const issues = [];
   const seenPoints = new Map();
   const seenTables = new Map();
   const metaCopy = /\b(?:editable\s+(?:diagram|chart|table|slide)|(?:process\s+)?diagram\s+(?:showing|illustrating)|chart\s+(?:showing|comparing)|risk\s+matrix\s+highlighting|summari[sz]es\s+the|an\s+overview\s+of\s+the|speaker\s+notes|redigerbar(?:t|a)?\s+(?:diagram|tabell|bild)|stödanteckningar|presentationsanteckningar|diagram\s+som\s+visar)\b/i;
   const unsupportedGuarantee = /\b(?:guarantees?\s+(?:security|privacy|compliance)|säkerställer\s+(?:full|total|alltid)|garanterar\s+(?:säkerhet|integritet|efterlevnad))\b/i;
+  const claimedEvidence = /\b(?:feedback|surveys?|research|studies|interviews?|observations?)\s+(?:shows?|indicates?|suggests?|confirms?|found|demonstrates?)\b/i;
   for (const slide of plan.slides) {
     if (/^(?:closing|conclusion|recommendation|summary|overview|key observations|next steps|executive summary)$/i.test(slide.title.trim())
       || plan.language === 'sv' && /^(?:nästa steg|rekommendation|sammanfattning|avslutning|översikt)$/i.test(slide.title.trim()))
@@ -57,6 +58,8 @@ export function audienceCopyIssues(plan) {
     for (const [field, value] of [['title', slide.title], ['message', slide.message], ...slide.points.map((point, index) => [`point ${index + 1}`, point])]) {
       if (metaCopy.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} describes the presentation instead of the subject: ${value.slice(0, 130)}`, change: 'Replace production instructions with a specific audience-facing claim or decision' });
       if (unsupportedGuarantee.test(value)) issues.push({ slideId: slide.id, severity: 'major', problem: `${field} makes an unqualified guarantee: ${value.slice(0, 130)}`, change: 'Remove the guarantee or state the supported scope and conditions' });
+      if (brief && !slide.sources?.length && claimedEvidence.test(value) && !claimedEvidence.test(brief))
+        issues.push({ slideId: slide.id, severity: 'major', problem: `${field} asserts evidence absent from the supplied brief: ${value.slice(0, 130)}`, change: 'Remove the unsupported evidence claim or replace it with a clearly proposed action' });
     }
     if (plan.language === 'sv' && /^(?:source|sources|overview|executive summary|recommendation|next steps|implementation path|roadmap)$/i.test(slide.title.trim())) {
       issues.push({ slideId: slide.id, severity: 'major', problem: `English section title in Swedish presentation: ${slide.title}`, change: 'Use a natural Swedish title that communicates this slide’s purpose' });
@@ -145,7 +148,7 @@ export async function visualReview(model, plan, pngFiles, spec, onStep = () => {
 }
 
 export function deterministicReview(plan, spec, checks, brief = '', rendered = null) {
-  const issues = audienceCopyIssues(plan);
+  const issues = audienceCopyIssues(plan, brief);
   const renderedMatches = new Set(rendered?.matchedIds ?? []);
   for (const [index, slide] of spec.slides.entries()) {
     const textObjects = slide.objects.filter(object => object.kind === 'text');
