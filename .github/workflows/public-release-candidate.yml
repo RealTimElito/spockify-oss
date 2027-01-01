@@ -61,20 +61,20 @@ jobs:
           test -s "$SPOCKIFY_ACCEPTANCE_RESULT"
       - name: Retain isolated editor diagnostics on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: public-release-acceptance-diagnostics
           path: ${{ runner.temp }}/editor-user/logs/
           if-no-files-found: warn
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: public-release-acceptance
           path: ${{ runner.temp }}/desktop-acceptance.json
           if-no-files-found: error
       - name: Test release gates
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: public-release-candidate
           path: ${{ runner.temp }}/public-candidate/artifacts/
