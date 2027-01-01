@@ -2,6 +2,7 @@
 
 import os
 import re
+import json
 
 import aiohttp
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -11,6 +12,44 @@ from open_webui.utils.auth import get_verified_user
 from open_webui.utils.session_pool import get_session
 
 router = APIRouter()
+
+
+def format_tool_receipt(name: str, raw: str) -> str | None:
+    """Present verified Studio state without another model-authored completion."""
+    if name not in {'create_presentation', 'revise_presentation', 'retry_presentation', 'cancel_presentation', 'get_presentation'}:
+        return None
+    try:
+        result = json.loads(raw)
+    except (TypeError, ValueError):
+        return 'Studio could not read the worker response. Check the job status before retrying.'
+    if not isinstance(result, dict):
+        return 'Studio returned an invalid worker response.'
+    if result.get('error'):
+        return f"Studio request failed: {str(result['error'])[:300]}"
+    job_id = result.get('job_id')
+    if not isinstance(job_id, str) or not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f-]{27,36}', job_id, re.I):
+        return 'Studio returned an invalid job ID.'
+    status = str(result.get('status') or 'unknown')
+    version = result.get('version')
+    lines = [f'Studio job `{job_id}`: **{status}**' + (f' (version {version}).' if isinstance(version, int) else '.')]
+    if name == 'get_presentation':
+        stage = result.get('stage')
+        if stage and status in {'running', 'queued'}:
+            lines.append(f'Current stage: {stage}.')
+        downloadable = result.get('downloadable_version')
+        if isinstance(downloadable, int):
+            lines.append(f'Files are available from version {downloadable}.')
+            if status == 'partial':
+                lines.append('This version is partial and has not passed the full quality gate.')
+            for kind, label in [('pptx', 'Editable PowerPoint'), ('pdf', 'PDF')]:
+                url = result.get(f'{kind}_url')
+                if isinstance(url, str) and url.startswith(('https://', 'http://')):
+                    lines.append(f'[{label}]({url})')
+        elif status in {'running', 'queued'}:
+            lines.append('Files are still being generated. Ask for this job’s status again after it completes.')
+    elif status in {'running', 'queued', 'cancelling'}:
+        lines.append('The request is in progress. Ask for this job’s status to check completion and download links.')
+    return '\n\n'.join(lines)
 
 
 def configured() -> bool:
@@ -31,7 +70,7 @@ def native_tool_intent(messages: list[dict], model_id: str) -> bool:
         return False
     return bool(
         re.search(r'\b(?:presentations?|presentationen|presentationer|presentationerna|powerpoint|pptx|slides?|deck|bildspel(?:et)?|bild(?:er|erna|en)?)\b', content, re.I)
-        and re.search(r'\b(?:create|make|build|generate|prepare|produce|design|revise|edit|update|change|add|remove|download|retrieve|get|show|skapa|gör|bygg|generera|ändra|uppdatera|visa|ladda ner|lägg till)\b', content, re.I)
+        and re.search(r'\b(?:create|make|build|generate|prepare|produce|design|revise|edit|update|change|add|remove|download|retrieve|get|show|retry|resume|cancel|check|status|skapa|gör|bygg|generera|ändra|uppdatera|visa|ladda ner|lägg till|försök igen|avbryt)\b', content, re.I)
     )
 
 
@@ -81,6 +120,16 @@ async def create_job(body: CreateBody, user=Depends(get_verified_user)):
 @router.post('/jobs/{job_id}/revise')
 async def revise_job(job_id: str, body: ReviseBody, user=Depends(get_verified_user)):
     return await forward('POST', f'/jobs/{job_id}/revise', user.id, {'request': body.request, 'sources': body.sources, 'coverImage': body.coverImage})
+
+
+@router.post('/jobs/{job_id}/retry')
+async def retry_job(job_id: str, user=Depends(get_verified_user)):
+    return await forward('POST', f'/jobs/{job_id}/retry', user.id)
+
+
+@router.post('/jobs/{job_id}/cancel')
+async def cancel_job(job_id: str, user=Depends(get_verified_user)):
+    return await forward('POST', f'/jobs/{job_id}/cancel', user.id)
 
 
 @router.get('/jobs/{job_id}')

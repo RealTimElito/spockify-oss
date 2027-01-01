@@ -1,4 +1,4 @@
-from open_webui.routers.studio import native_tool_intent, native_tools_for_chat
+from open_webui.routers.studio import format_tool_receipt, native_tool_intent, native_tools_for_chat
 import asyncio
 import json
 
@@ -40,9 +40,10 @@ def test_studio_native_tools_for_browser_new_chat_payload(monkeypatch):
     assert native_tools_for_chat({**payload, 'params': {'function_calling': 'default'}}, 'gpt-oss-20b')
     assert not native_tools_for_chat({**payload, 'params': {'function_calling': 'none'}}, 'gpt-oss-20b')
     assert not native_tools_for_chat({**payload, 'user_message': {'role': 'user', 'content': 'Hello'}}, 'gpt-oss-20b')
+    assert native_tools_for_chat({**payload, 'user_message': {'role': 'user', 'content': 'Retry the failed presentation job.'}}, 'gpt-oss-20b')
 
 
-def test_studio_create_preserves_user_brief_and_returns_exact_download_origin(monkeypatch):
+def test_studio_create_preserves_user_brief_without_premature_download_links(monkeypatch):
     forwarded = {}
 
     async def fake_inputs(metadata, user_id):
@@ -64,8 +65,8 @@ def test_studio_create_preserves_user_brief_and_returns_exact_download_origin(mo
     payload = json.loads(result)
     assert forwarded['brief'] == original
     assert payload['status'] == 'running'
-    assert payload['pptx_url'] == 'https://spockify.eu/api/v1/studio/jobs/job-123/files/pptx?version=1'
-    assert payload['pdf_url'] == 'https://spockify.eu/api/v1/studio/jobs/job-123/files/pdf?version=1'
+    assert payload['job_id'] == 'job-123'
+    assert 'pptx_url' not in payload and 'pdf_url' not in payload
 
 
 def test_studio_revision_preserves_user_instruction(monkeypatch):
@@ -87,3 +88,33 @@ def test_studio_revision_preserves_user_instruction(monkeypatch):
     ))
     assert forwarded['request'] == instruction
     assert json.loads(result)['version'] == 2
+
+
+def test_studio_status_exposes_pinned_links_only_for_completed_files(monkeypatch):
+    async def fake_forward(method, route, user_id):
+        return {'status': 'partial', 'stage': 'final-acceptance', 'version': 2,
+                'versions': [{'version': 1, 'status': 'partial', 'files': {'pptx': 'ready'}},
+                             {'version': 2, 'status': 'partial', 'files': {'pptx': 'ready'}}]}
+
+    monkeypatch.setattr(builtin, '_studio_forward', fake_forward)
+    request = Request({'type': 'http', 'scheme': 'https', 'server': ('spockify.eu', 443),
+                       'path': '/api/chat/completions', 'root_path': '', 'headers': []})
+    result = json.loads(asyncio.run(builtin.get_presentation('job-123', __request__=request, __user__={'id': 'owner'})))
+    assert result['downloadable_version'] == 2
+    assert result['pptx_url'] == 'https://spockify.eu/api/v1/studio/jobs/job-123/files/pptx?version=2'
+    assert result['pdf_url'] == 'https://spockify.eu/api/v1/studio/jobs/job-123/files/pdf?version=2'
+
+
+def test_studio_receipt_keeps_running_and_partial_versions_distinct():
+    job = '97015f01-3fbc-47a5-b05b-863e181d1a5c'
+    running = format_tool_receipt('revise_presentation', json.dumps({'job_id': job, 'status': 'running', 'version': 3}))
+    assert 'running' in running and 'version 3' in running
+    assert 'pptx' not in running and 'accepted' not in running
+    partial = format_tool_receipt('get_presentation', json.dumps({
+        'job_id': job, 'status': 'partial', 'version': 3, 'accepted': False, 'downloadable_version': 3,
+        'pptx_url': f'https://spockify.eu/api/v1/studio/jobs/{job}/files/pptx?version=3',
+        'pdf_url': f'https://spockify.eu/api/v1/studio/jobs/{job}/files/pdf?version=3',
+    }))
+    assert 'partial' in partial and 'not passed the full quality gate' in partial
+    assert 'version 3' in partial and 'Editable PowerPoint' in partial and 'PDF' in partial
+    assert format_tool_receipt('search_web', '{}') is None

@@ -45,6 +45,7 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   let activeId = null;
   let activeTargetVersion = null;
+  let activeController = null;
   const startupErrors = new Map();
   const authenticate = request => {
     const supplied = Buffer.from(String(request.headers['x-studio-token'] ?? ''));
@@ -91,10 +92,11 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       fs.writeFileSync(path.join(dir, 'owner.json'), JSON.stringify({ userId: owner(request), createdAt: new Date().toISOString() }), { mode: 0o600 });
       activeId = id;
       activeTargetVersion = 1;
+      activeController = new AbortController();
       json(response, 202, { id, status: 'queued', version: 1 });
-      runStudio({ brief: payload.brief, projectDir: dir, sourceFiles, coverImageFile, model, visionModel, imageModel, visionQualified })
+      runStudio({ brief: payload.brief, projectDir: dir, sourceFiles, coverImageFile, model, visionModel, imageModel, visionQualified, signal: activeController.signal })
         .catch(error => { startupErrors.set(id, { version: 1, reason: error.message }); })
-        .finally(() => { activeId = null; activeTargetVersion = null; });
+        .finally(() => { activeId = null; activeTargetVersion = null; activeController = null; });
       return;
     }
     const revisionMatch = pathname.match(/^\/jobs\/([^/]+)\/revise$/);
@@ -115,12 +117,40 @@ export function createStudioServer({ dataDir, token, model, visionModel, imageMo
       const project = readJson(projectFile);
       activeId = revisionMatch[1];
       activeTargetVersion = project.versions.length + 1;
+      activeController = new AbortController();
       startupErrors.delete(revisionMatch[1]);
       json(response, 202, { id: revisionMatch[1], status: 'queued', version: activeTargetVersion });
-      runStudio({ brief: project.brief, projectDir: dir, revision: payload.request, sourceFiles, coverImageFile, model, visionModel, imageModel, visionQualified })
+      runStudio({ brief: project.brief, projectDir: dir, revision: payload.request, sourceFiles, coverImageFile, model, visionModel, imageModel, visionQualified, signal: activeController.signal })
         .catch(error => { startupErrors.set(revisionMatch[1], { version: activeTargetVersion, reason: error.message }); })
-        .finally(() => { activeId = null; activeTargetVersion = null; });
+        .finally(() => { activeId = null; activeTargetVersion = null; activeController = null; });
       return;
+    }
+    const retryMatch = pathname.match(/^\/jobs\/([^/]+)\/retry$/);
+    if (request.method === 'POST' && retryMatch) {
+      const dir = authorizedProject(request, retryMatch[1]);
+      if (!dir) return json(response, 404, { error: 'Not found' });
+      if (activeId) return json(response, 429, { error: 'Studio worker busy; retry later' });
+      const projectFile = path.join(dir, 'project.json');
+      if (!fs.existsSync(projectFile)) return json(response, 409, { error: 'Studio project has not started' });
+      const project = readJson(projectFile);
+      if (!['failed', 'cancelled'].includes(project.versions.at(-1)?.status)) return json(response, 409, { error: 'Latest Studio version is not failed or cancelled' });
+      activeId = retryMatch[1];
+      activeTargetVersion = project.versions.length + 1;
+      activeController = new AbortController();
+      const targetVersion = activeTargetVersion;
+      startupErrors.delete(retryMatch[1]);
+      json(response, 202, { id: retryMatch[1], status: 'queued', version: targetVersion, retry: true });
+      runStudio({ brief: project.brief, projectDir: dir, resume: true, model, visionModel, imageModel, visionQualified, signal: activeController.signal })
+        .catch(error => { startupErrors.set(retryMatch[1], { version: targetVersion, reason: error.message }); })
+        .finally(() => { activeId = null; activeTargetVersion = null; activeController = null; });
+      return;
+    }
+    const cancelMatch = pathname.match(/^\/jobs\/([^/]+)\/cancel$/);
+    if (request.method === 'POST' && cancelMatch) {
+      if (!authorizedProject(request, cancelMatch[1])) return json(response, 404, { error: 'Not found' });
+      if (activeId !== cancelMatch[1] || !activeController) return json(response, 409, { error: 'Studio job is not running' });
+      activeController.abort();
+      return json(response, 202, { id: cancelMatch[1], status: 'cancelling', version: activeTargetVersion });
     }
     if (!match) return json(response, 404, { error: 'Not found' });
     const [, id, fileType] = match;
@@ -183,6 +213,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url
   const modelId = process.env.SPOCKIFY_STUDIO_MODEL ?? 'qwen3.5:2b';
   const transport = process.env.SPOCKIFY_STUDIO_TRANSPORT ?? 'ollama';
   const model = new StudioModelClient({ baseUrl: modelBase, model: modelId, transport, apiKey: process.env.SPOCKIFY_STUDIO_MODEL_KEY,
+    timeoutMs: Number(process.env.SPOCKIFY_STUDIO_MODEL_TIMEOUT_MS ?? 180000), maxAttempts: Number(process.env.SPOCKIFY_STUDIO_MODEL_MAX_ATTEMPTS ?? 3),
     think: transport === 'ollama' && /^qwen3\.5:/i.test(modelId) ? false : /^gpt-oss[-:]/i.test(modelId) ? 'low' : undefined });
   const visionId = process.env.SPOCKIFY_STUDIO_VISION_MODEL ?? 'qwen3.5:2b';
   const visionModel = new StudioModelClient({ baseUrl: process.env.SPOCKIFY_STUDIO_VISION_BASE_URL ?? 'http://127.0.0.1:11434', model: visionId,

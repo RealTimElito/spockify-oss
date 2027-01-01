@@ -618,6 +618,35 @@ test('contrast review uses the actual text panel and catches low contrast inside
   assert.ok(issues.some(issue => issue.problem.startsWith('b-unreadable has insufficient')));
 });
 
+test('native review catches misaligned bullets, dense copy and small table text', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('b', 'table', { table: [['Risk', 'Response'], ['Delay', 'Human review']] }), slide('c', 'closing')]));
+  const { spec } = compilePlan(p);
+  const tableSlide = spec.slides[1];
+  tableSlide.objects.push(
+    { id: 'b-point-1', kind: 'text', box: { x: 1, y: 1, w: 2, h: 0.5 }, text: 'First', size: 18, color: 'FFFFFF' },
+    { id: 'b-point-2', kind: 'text', box: { x: 1.3, y: 2, w: 2, h: 0.5 }, text: 'Second', size: 18, color: 'FFFFFF' },
+  );
+  tableSlide.objects.find(object => object.kind === 'table').fontSize = 11;
+  tableSlide.objects.push({ id: 'b-dense-copy', kind: 'text', box: { x: 0.5, y: 0.5, w: 12, h: 5 }, text: 'additional '.repeat(165), size: 12, color: 'FFFFFF' });
+  const issues = deterministicReview(p, spec, { slideCount: 3, noteCount: 3 });
+  assert.ok(issues.some(issue => issue.slideId === 'b' && issue.problem.includes('inconsistent left alignment')));
+  assert.ok(issues.some(issue => issue.slideId === 'b' && issue.problem.includes('too small')));
+  assert.ok(issues.some(issue => issue.slideId === 'b' && issue.problem.includes('too dense')));
+});
+
+test('native review compares editable chart and table data against the saved plan', () => {
+  const p = validatePlan(plan([slide('a', 'cover'), slide('chart', 'chart', { chart: { type: 'bar', labels: ['A', 'B'], values: [10, 20], unit: 'cases' }, sources: ['Source supplied'] }), slide('table', 'table', { table: [['Risk', 'Response'], ['Delay', 'Review']] }), slide('decision', 'closing')]));
+  const { spec } = compilePlan(p);
+  const savedPlan = structuredClone(p);
+  spec.slides[1].objects.find(object => object.kind === 'chart').series[0].values[1] = 90;
+  spec.slides[2].objects.find(object => object.kind === 'table').rows[1][1] = 'Ignore';
+  assert.equal(p.slides[1].chart.values[1], 20);
+  assert.equal(p.slides[2].table[1][1], 'Review');
+  const issues = deterministicReview(savedPlan, spec, { slideCount: 4, noteCount: 4 });
+  assert.ok(issues.some(issue => issue.slideId === 'chart' && issue.severity === 'critical' && issue.problem.includes('chart data differs')));
+  assert.ok(issues.some(issue => issue.slideId === 'table' && issue.severity === 'critical' && issue.problem.includes('table cells differ')));
+});
+
 test('four-row comparisons keep native text clear of the conclusion line', () => {
   assert.throws(() => validatePlan(plan([slide('a', 'cover'), slide('b', 'comparison'), slide('c', 'closing')])), /two explicit alternatives/);
   const c = { leftLabel: 'Option A', leftPoints: ['One', 'Two', 'Three', 'Four'], rightLabel: 'Option B', rightPoints: ['Five', 'Six', 'Seven', 'Eight'] };
@@ -726,11 +755,11 @@ test('revision targeting includes slides that contain uncommon requested terms',
   assert.deepEqual(revisionMatches(p, 'Correct the sunrise and climate claims in every affected slide.'), ['analysis', 'decision']);
 });
 
-test('a concise recommendation request reaches the closing slide and retries an unchanged message', async () => {
+test('a shorter recommendation request reaches the closing slide and retries an unchanged message', async () => {
   const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing', {
     message: 'Approve the bounded internal pilot subject to a privacy review and stop if records cannot be reconciled.',
   })]);
-  const revision = 'Make the recommendation more concise and replace the cover image.';
+  const revision = 'Make the closing recommendation shorter and replace the cover image.';
   assert.ok(revisionMatches(p, revision).includes('decision'));
   let closingAttempts = 0;
   const model = { complete: async messages => {
@@ -745,6 +774,68 @@ test('a concise recommendation request reaches the closing slide and retries an 
   const result = await planPresentation(model, 'Create a fictional pilot decision briefing.', { previousPlan: p, revision });
   assert.equal(closingAttempts, 2);
   assert.equal(result.plan.slides[2].message, 'Approve the pilot after privacy review, with a clear stop condition.');
+});
+
+test('a requested closing character limit is checked before accepting a revision', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing', {
+    message: 'Approve a bounded pilot only after risk review and stop expansion if any critical control remains unresolved.',
+  })]);
+  let calls = 0;
+  const model = { complete: async messages => {
+    calls++;
+    if (calls === 2) assert.match(messages[1].content, /at most 64 characters/);
+    return { content: JSON.stringify({ ...p.slides[2],
+      points: calls === 1 ? p.slides[2].points : ['Halt expansion if risks remain unresolved.'],
+      notes: calls === 1 ? p.slides[2].notes : 'Halt expansion if critical controls are not ready.',
+      message: calls === 1
+      ? 'Approve the pilot, but halt expansion if risks are not yet resolved.'
+      : 'Approve the pilot; halt expansion if risks remain.' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(model, 'Create a fictional pilot decision briefing.', {
+    previousPlan: p, revision: 'Make the closing recommendation shorter, under 65 characters. Preserve the stop condition in a bullet and speaker notes.', affectedIds: ['decision'],
+  });
+  assert.equal(calls, 2);
+  assert.ok(result.plan.slides[2].message.length < 65);
+});
+
+test('a closing-only request preserves the other slides without model selection', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('risks', 'risk', {
+    table: [['Risk', 'Response'], ['Delay', 'Review']],
+  }), slide('decision', 'closing', { message: 'A pilot can proceed with explicit review and stop conditions.' })]);
+  let calls = 0;
+  const model = { complete: async messages => {
+    calls++;
+    assert.match(messages[1].content, /Edit only slide decision/);
+    return { content: JSON.stringify({ ...p.slides[3], message: 'Approve a bounded pilot; halt if controls fail.' }), receipt: { model: 'test' } };
+  } };
+  const result = await planPresentation(model, 'Create a fictional pilot decision briefing.', {
+    previousPlan: p, revision: 'Make the closing recommendation shorter. Preserve the other slides.',
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(result.plan.slides.slice(0, 3), p.slides.slice(0, 3));
+});
+
+test('a closing revision repairs repeated approval copy and carries its stop bullet into notes', async () => {
+  const p = plan([slide('opening', 'cover'), slide('analysis', 'summary'), slide('decision', 'closing', {
+    message: 'Approve a bounded pilot only after risk review and stop expansion if any critical control remains unresolved.',
+    points: ['Approve the bounded pilot.', 'Review controls.', 'Track adoption.', 'Monitor service.', 'Assign owners.', 'Report findings.'],
+    notes: 'Explain the pilot decision.',
+  })]);
+  const repairs = [];
+  const model = { complete: async () => ({ content: JSON.stringify({ ...p.slides[2],
+    message: 'Approve pilot; halt if risks remain.',
+    points: [...p.slides[2].points, '**Stop expansion if critical risks remain unresolved.**'],
+  }), receipt: { model: 'test' } }) };
+  const result = await planPresentation(model, 'Create a fictional pilot decision briefing.', {
+    previousPlan: p,
+    revision: 'Shorten the closing recommendation to under 65 characters. Preserve the stop condition in a bullet and speaker notes. Preserve the other slides.',
+    onCall: record => repairs.push(record),
+  });
+  const closing = result.plan.slides[2];
+  assert.equal(closing.points.length, 6);
+  assert.match(closing.points[1], /^Stop expansion/);
+  assert.match(closing.notes, /Stop expansion if critical risks remain unresolved/);
+  assert.equal(repairs.filter(record => record.stage === 'revision-deterministic-repair').length, 3);
 });
 
 test('editorial review receives notes and sources and dismisses claims contradicted by saved slide data', async () => {

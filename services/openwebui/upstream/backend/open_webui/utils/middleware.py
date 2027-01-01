@@ -5896,6 +5896,11 @@ async def streaming_chat_response_handler(response, ctx):
                     for tool_call in response_tool_calls:
                         tool_call_id = tool_call.get('id', '')
                         tool_function_name = tool_call.get('function', {}).get('name', '')
+                        if tool_function_name.startswith('assistant<|channel|>'):
+                            candidate = tool_function_name.removeprefix('assistant<|channel|>')
+                            if candidate in ('create_presentation', 'revise_presentation', 'retry_presentation', 'cancel_presentation', 'get_presentation') and candidate in tools:
+                                tool_function_name = candidate
+                                tool_call['function']['name'] = candidate
                         tool_args = tool_call.get('function', {}).get('arguments', '{}')
 
                         tool_function_params = {}
@@ -6142,6 +6147,24 @@ async def streaming_chat_response_handler(response, ctx):
                             },
                         }
                     )
+
+                    # Studio tool replies are authoritative job receipts. A second
+                    # model completion can falsely claim that a running job is done.
+                    if len(response_tool_calls) == 1 and len(results) == 1:
+                        from open_webui.routers.studio import format_tool_receipt
+
+                        studio_receipt = format_tool_receipt(
+                            response_tool_calls[0].get('function', {}).get('name', ''),
+                            results[0].get('content', ''),
+                        )
+                        if studio_receipt is not None:
+                            output[-1]['content'] = [{'type': 'output_text', 'text': studio_receipt}]
+                            output[-1]['status'] = 'completed'
+                            await event_emitter({
+                                'type': 'chat:completion',
+                                'data': {'content': serialize_output(output), 'output': output},
+                            })
+                            break
 
                     try:
                         new_form_data = {

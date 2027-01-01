@@ -369,8 +369,7 @@ async def create_presentation(
         original_messages = [original_message] if isinstance(original_message, dict) else __messages__
         created = await _studio_forward('POST', '/jobs', user_id, {'brief': _studio_user_text(original_messages, brief), 'sources': sources, 'coverImage': cover_image})
         return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
-                           'message': 'Generation is running. The links become downloadable when the job finishes. Use get_presentation to check status.',
-                           **_studio_links(created['id'], created['version'], __request__)}, ensure_ascii=False)
+                           'message': 'Generation is running. Use get_presentation to check status; that tool returns download links only after files exist.'}, ensure_ascii=False)
     except Exception as error:
         log.warning('Studio create failed: %s', error)
         return json.dumps({'error': str(error)[:300]})
@@ -400,10 +399,44 @@ async def revise_presentation(
         original_messages = [original_message] if isinstance(original_message, dict) else __messages__
         created = await _studio_forward('POST', f'/jobs/{job_id}/revise', user_id, {'request': _studio_user_text(original_messages, request), 'sources': sources, 'coverImage': cover_image})
         return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
-                           'message': 'Revision is running. The links become downloadable when the job finishes. Use get_presentation to check status.',
-                           **_studio_links(created['id'], created['version'], __request__)}, ensure_ascii=False)
+                           'message': 'Revision is running. Use get_presentation to check status; that tool returns download links only after files exist.'}, ensure_ascii=False)
     except Exception as error:
         log.warning('Studio revision failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def retry_presentation(job_id: str, __user__: dict = None) -> str:
+    """Resume a failed or cancelled Studio job in a new version, reusing saved planning progress.
+
+    :param job_id: Studio project ID returned by create_presentation
+    :return: JSON containing the project ID, new version and running status
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        created = await _studio_forward('POST', f'/jobs/{job_id}/retry', user_id)
+        return json.dumps({'job_id': created['id'], 'status': 'running', 'version': created['version'],
+                           'message': 'Retry is running from saved progress. Use get_presentation to check status.'}, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio retry failed: %s', error)
+        return json.dumps({'error': str(error)[:300]})
+
+
+async def cancel_presentation(job_id: str, __user__: dict = None) -> str:
+    """Cancel an active Studio job while retaining completed intermediate work.
+
+    :param job_id: Studio project ID returned by create_presentation
+    :return: JSON containing the project ID and cancellation state
+    """
+    user_id = (__user__ or {}).get('id')
+    if not user_id:
+        return json.dumps({'error': 'Authenticated user context is required'})
+    try:
+        result = await _studio_forward('POST', f'/jobs/{job_id}/cancel', user_id)
+        return json.dumps({'job_id': result['id'], 'status': result['status'], 'version': result['version']}, ensure_ascii=False)
+    except Exception as error:
+        log.warning('Studio cancel failed: %s', error)
         return json.dumps({'error': str(error)[:300]})
 
 
@@ -427,6 +460,7 @@ async def get_presentation(
         result = {
             'job_id': job_id, 'status': state.get('status'), 'stage': state.get('stage'),
             'version': state.get('version'), 'accepted': state.get('accepted', False),
+            'recent_events': (state.get('events') or [])[-5:],
             'limitations': state.get('limitations', []),
         }
         versions = state.get('versions', [])
@@ -435,7 +469,7 @@ async def get_presentation(
         ready = next((item for item in versions if item.get('version') == version and item.get('files')), None) if version else next(
             (item for item in reversed(versions) if item.get('files')), None)
         if ready:
-            result['available_version'] = ready['version']
+            result['downloadable_version'] = ready['version']
             result.update(_studio_links(job_id, ready['version'], __request__))
         elif version:
             result['error'] = 'Requested Studio version has no completed files'

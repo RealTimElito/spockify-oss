@@ -149,6 +149,15 @@ export function deterministicReview(plan, spec, checks, brief = '', rendered = n
   const renderedMatches = new Set(rendered?.matchedIds ?? []);
   for (const [index, slide] of spec.slides.entries()) {
     const textObjects = slide.objects.filter(object => object.kind === 'text');
+    const planned = plan.slides[index];
+    const visibleWords = slide.objects.flatMap(object => object.kind === 'text' ? [object.text]
+      : object.kind === 'table' ? object.rows.flat() : object.kind === 'chart' ? object.series.flatMap(series => series.labels) : [])
+      .join(' ').match(/\p{L}[\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+    if (visibleWords > 160) issues.push({ slideId: slide.id, severity: 'major', problem: `Slide has ${visibleWords} visible words and is too dense for projection`, change: 'Keep one takeaway and move secondary detail into speaker notes or another slide' });
+    else if (visibleWords > 110) issues.push({ slideId: slide.id, severity: 'minor', problem: `Slide has ${visibleWords} visible words and may be too dense`, change: 'Shorten visible copy and retain detail in speaker notes' });
+    const alignedPoints = planned?.layout === 'comparison' ? [] : textObjects.filter(object => /-point-\d+$/.test(object.id));
+    if (alignedPoints.length > 1 && Math.max(...alignedPoints.map(object => object.box.x)) - Math.min(...alignedPoints.map(object => object.box.x)) > 0.18)
+      issues.push({ slideId: slide.id, severity: 'major', problem: 'Bullet text has inconsistent left alignment', change: 'Align bullet text boxes to one left edge' });
     for (const object of slide.objects) {
       if (object.kind === 'text' && object.size < 10) issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} font ${object.size}pt is too small`, change: 'Increase text size and shorten content' });
       if (object.kind === 'text') {
@@ -160,6 +169,8 @@ export function deterministicReview(plan, spec, checks, brief = '', rendered = n
         if (background && contrast(object.color ?? spec.theme.ink, background) < (object.size >= 24 ? 3 : 4.5))
           issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} has insufficient text/background contrast`, change: 'Choose a higher contrast text color' });
       }
+      if (object.kind === 'table' && object.fontSize < 12)
+        issues.push({ slideId: slide.id, severity: 'major', problem: `${object.id} table text ${object.fontSize}pt is too small`, change: 'Reduce rows or split the table instead of shrinking text' });
     }
     for (let a = 0; a < textObjects.length; a++) for (let b = a + 1; b < textObjects.length; b++) {
       if (overlap(textObjects[a].box, textObjects[b].box) > 0.03) issues.push({ slideId: slide.id, severity: 'major', problem: `${textObjects[a].id} overlaps ${textObjects[b].id}`, change: 'Separate text boxes' });
@@ -168,7 +179,7 @@ export function deterministicReview(plan, spec, checks, brief = '', rendered = n
     if (brief) {
       const sourceBrief = brief.replace(/https?:\/\/[^\s)]+/g, '').replace(/\b\d{1,2}[- ]?(?:slide|bild)\b/gi, '');
       const originalNumbers = (sourceBrief.match(/\b\d+(?:[.,]\d+)?%?/g) ?? []).map(value => value.replace(',', '.'));
-      const planSlide = plan.slides[index];
+      const planSlide = planned;
       for (const sentence of [planSlide.title, planSlide.message, ...planSlide.points, planSlide.notes].flatMap(value => String(value).split(/[!?\n]/)).map(value => value.replace(/\b\d[\uFE0F]?\u20E3/g, '').replace(/\b(?:phase|step|stage|fas|steg|etapp)\s+\d{1,2}\b/gi, '').replace(/(?:^|\s)\d{1,2}[.)]\s+/g, ' '))) {
         const numbers = sentence.match(/\b\d+(?:[.,]\d+)?%?/g) ?? [];
         if (numbers.some(value => !originalNumbers.includes(value.replace(',', '.')) && !originalNumbers.some(input => Number(input) === Number(value.replace(',', '.')))) && !/hypothetical|illustrative|proposed|example|target|fiktiv|illustrativ|föreslagen|mål/i.test(sentence)) {
@@ -177,7 +188,18 @@ export function deterministicReview(plan, spec, checks, brief = '', rendered = n
       }
     }
     if (slide.objects.length === 0) issues.push({ slideId: slide.id, severity: 'critical', problem: 'Slide has no objects', change: 'Add content' });
-    if (plan.slides[index].chart && !slide.objects.some(object => object.kind === 'chart')) issues.push({ slideId: slide.id, severity: 'critical', problem: 'Planned chart missing', change: 'Restore native chart' });
+    if (planned.chart && !slide.objects.some(object => object.kind === 'chart')) issues.push({ slideId: slide.id, severity: 'critical', problem: 'Planned chart missing', change: 'Restore native chart' });
+    for (const chart of slide.objects.filter(object => object.kind === 'chart')) {
+      if (!planned.chart || chart.chartType !== planned.chart.type || chart.series.length !== 1
+        || chart.series[0].name !== planned.chart.unit
+        || JSON.stringify(chart.series[0].labels) !== JSON.stringify(planned.chart.labels)
+        || JSON.stringify(chart.series[0].values) !== JSON.stringify(planned.chart.values))
+        issues.push({ slideId: slide.id, severity: 'critical', problem: `${chart.id} rendered chart data differs from the saved plan`, change: 'Rebuild the editable chart from verified plan labels, values and unit' });
+    }
+    for (const table of slide.objects.filter(object => object.kind === 'table')) {
+      if (!planned.table || JSON.stringify(table.rows) !== JSON.stringify(planned.table))
+        issues.push({ slideId: slide.id, severity: 'critical', problem: `${table.id} rendered table cells differ from the saved plan`, change: 'Rebuild the editable table from verified plan cells' });
+    }
   }
   if (checks.slideCount !== spec.slides.length || checks.noteCount !== spec.slides.length) throw new Error('Rendered slide/notes count mismatch');
   return issues;
